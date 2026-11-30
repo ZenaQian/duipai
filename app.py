@@ -615,6 +615,37 @@ def recall_prompt(config, question, experience, previous_prompts):
     ) if question not in previous_prompts)
 
 
+def reflection_reveals(result, original, experience):
+    change = result.get("change")
+    if not isinstance(change, dict):
+        return {}
+    before = change.get("before")
+    if not isinstance(before, str) or not before.strip() or before.strip() not in original:
+        return {}
+    before = before.strip()
+    reveals = {}
+    evidence, after = change.get("evidence"), change.get("after")
+    if (
+        isinstance(evidence, str) and evidence.strip() and evidence.strip() in experience
+        and isinstance(after, str) and after.strip() and after.strip() != before
+    ):
+        reveals["change"] = {"before": before, "evidence": evidence.strip(), "after": after.strip()}
+    contexts = result.get("other_contexts")
+    if isinstance(contexts, list):
+        alternatives = {}
+        for item in contexts:
+            if not isinstance(item, dict):
+                continue
+            scenario, clue = item.get("scenario"), item.get("clue")
+            if isinstance(scenario, str) and scenario.strip() and isinstance(clue, str) and clue.strip():
+                alternatives.setdefault(scenario.strip(), clue.strip())
+            if len(alternatives) == 3:
+                break
+        if len(alternatives) >= 2:
+            reveals["alternatives"] = {"before": before, "contexts": list(alternatives.items())}
+    return reveals
+
+
 def revisit_spread(config, round_data, reading, cards, experience):
     positions = SPREADS[round_data["spread"]]
     spread = [
@@ -640,7 +671,13 @@ def revisit_spread(config, round_data, reading, cards, experience):
         'small_step 给一个贴合情况、由用户选择尝试的低风险小动作，写明何时怎样做。'
         'follow_up 只有缺少会改变建议的关键细节时才写一个可选问题，否则返回空字符串。'
         '返回 {"card_connections":{"第一个牌位原文":"短段落","第二个牌位原文":"短段落","第三个牌位原文":"短段落"},'
-        '"in_context":"整组读法的变化","small_step":"一小步","follow_up":"可选问题或空字符串"}。',
+        '"in_context":"整组读法的变化","small_step":"一小步","follow_up":"可选问题或空字符串",'
+        '"change":{"before":"原句","evidence":"用户原话","after":"更新后的一句"},'
+        '"other_contexts":[{"scenario":"另一种可能的情境","clue":"可以区分它的细节"}]}。'
+        'change 找整组原读法中被经历改变或具体化最多的一句。before 逐字取自 spread_reading，evidence 逐字取自 experience，'
+        'after 根据这条细节更新。没有实质改变时保留可讨论的 before，evidence 和 after 留空。'
+        'other_contexts 想两到三个不同情境，它们都能解释同一句 before。每个写一个简短的 scenario 和可以观察的 clue。'
+        '这些都是假设，不属于用户经历。没有合理的替代情境时返回空数组。',
         {
             "original_question": round_data["original"],
             "confirmed_question": round_data["question"],
@@ -656,7 +693,43 @@ def revisit_spread(config, round_data, reading, cards, experience):
     follow_up = result.get("follow_up")
     if isinstance(follow_up, str) and follow_up.strip().endswith(("？", "?")):
         revisit["follow_up"] = follow_up.strip()
+    revisit.update(reflection_reveals(result, reading["summary"], experience))
     return revisit
+
+
+def show_reading_reveals(reflection, revisit, serial):
+    if change := revisit.get("change"):
+        with st.expander("你讲的事，改了哪一句？"):
+            for label, key in (
+                ("第一次读牌", "before"),
+                ("你想起来的事", "evidence"),
+                ("重新读牌", "after"),
+            ):
+                st.caption(label)
+                prose(change[key])
+    if alternatives := revisit.get("alternatives"):
+        with st.expander("同一句，还能说中什么？"):
+            st.caption("第一次读牌")
+            prose(alternatives["before"])
+            st.caption("这句话也可能对应这些情境")
+            for scenario, clue in alternatives["contexts"]:
+                prose(scenario)
+                st.caption(clue)
+            version = reflection.get("revisit_version", 0)
+            with st.form(f"distinguishing_detail_{serial}_{version}"):
+                detail = st.text_area("你的经历里，哪一个细节最能区分它们？", max_chars=220)
+                if st.form_submit_button("用这个细节补充经历"):
+                    detail = detail.strip()
+                    if not detail:
+                        st.warning("可以先写下一件你确实记得的事。")
+                    else:
+                        experience = reflection["experience"]
+                        draft = f"{experience}\n{detail}" if detail not in experience else experience
+                        if len(draft) > 900:
+                            st.warning("经历接近字数上限，可以点「补充这件事」整理后再提交。")
+                        else:
+                            reflection.update(draft=draft, stage="sharing")
+                            st.rerun()
 
 
 def show_spread_reflection(round_data, reading, cards, config):
@@ -700,6 +773,7 @@ def show_spread_reflection(round_data, reading, cards, config):
                         show_error(error)
                     else:
                         reflection.update(experience=experience, revisit=revisit, stage="complete")
+                        reflection["revisit_version"] = reflection.get("revisit_version", 0) + 1
                         reflection.pop("draft", None)
                         prompts.clear()
                         st.rerun()
@@ -721,6 +795,7 @@ def show_spread_reflection(round_data, reading, cards, config):
 
     st.subheader("回看这次解读")
     revisit = reflection["revisit"]
+    show_reading_reveals(reflection, revisit, round_data["serial"])
     if connections := revisit.get("card_connections"):
         for position, card in zip(SPREADS[round_data["spread"]], cards):
             st.markdown(f"**{position} · {card['name']} · {card['orientation']}**")
@@ -766,7 +841,7 @@ def show_earlier_readings(round_data, positions):
                     for position, connection in detail.items():
                         st.caption(position)
                         prose(connection)
-                else:
+                elif isinstance(detail, str):
                     prose(detail)
         for mode in ("illustrated", "book", "model"):
             entries = round_data["reviews"].get(mode, {}).get("entries", {})
