@@ -48,6 +48,10 @@ def user_says():
     return st.chat_message("user", avatar=str(USER_AVATAR))
 
 
+def reading_mode(round_data):
+    return "book" if "book" in round_data["readings"] else "model"
+
+
 def current_stage(round_data):
     if round_data is None:
         return 0
@@ -55,9 +59,10 @@ def current_stage(round_data):
         return 1
     if len(round_data["picks"]) < 3:
         return 2
-    if not round_data["readings"].get("model"):
+    mode = reading_mode(round_data)
+    if not round_data["readings"].get(mode):
         return 3
-    review = round_data["reviews"].get("model", {})
+    review = round_data["reviews"].get(mode, {})
     return 4 if review.get("selected") is not None or review.get("skipped") else 3
 
 
@@ -338,7 +343,18 @@ def clear_uploaded_book():
     st.session_state.pop("uploaded_book_index", None)
 
 
-def show_chunks(book):
+def show_chunks(book, cards, positions, readings):
+    if book and cards:
+        quoted = {reading.get("meaning_reference", {}).get("id") for reading in readings}
+        with st.expander("本轮检索到的切块", expanded=True):
+            for position, card in zip(positions, cards):
+                chunks = retrieve_passage(book, card["id"], card["orientation"])
+                st.markdown(f"**{position} · {card['name']} · {card['orientation']}**")
+                for chunk in chunks:
+                    cited = " · 已引用" if chunk["id"] in quoted else ""
+                    st.caption(f"原书第 {chunk['page']} 页{cited}")
+                    prose(chunk["summary"])
+        return
     with st.expander("查看切块"):
         if not book:
             st.caption("原书索引就绪后，这里会显示切出的段落。")
@@ -352,7 +368,7 @@ def show_chunks(book):
             prose(chunk["summary"])
 
 
-def show_book_settings():
+def show_book_settings(cards, positions, readings):
     st.subheader("本地牌义库")
     uploaded = st.file_uploader("上传 Waite 原书 PDF", type=["pdf"], on_change=clear_uploaded_book)
     book = {}
@@ -371,12 +387,13 @@ def show_book_settings():
             metadata = pdf.stat()
             book, error = local_book(str(pdf), metadata.st_mtime_ns, metadata.st_size)
     if book:
-        st.caption(f"{filename} · 已索引 {sum(map(len, book.values()))} 段 · 原书第 283–287 页")
+        st.success(f"本地书库已就绪 · 已索引 {sum(map(len, book.values()))} 段")
+        st.caption(f"{filename} · 原书第 283–287 页")
     else:
         if error:
             st.warning(error)
         st.caption("当前使用内置牌义摘要。")
-    show_chunks(book)
+    show_chunks(book, cards, positions, readings)
     verify_online = st.checkbox(
         "联网查出处",
         disabled=not book,
@@ -466,7 +483,6 @@ def show_basis(card, position, reading, online):
     if meaning and "page" in meaning:
         st.caption(f"本轮选中的原书段落 · {card['orientation']}")
         prose(meaning["summary"])
-        st.caption(f"本条解读采用 · {meaning['excerpt']}")
         st.caption(f"A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3 · 原书第 {meaning['page']} 页")
         if online is not None:
             if online_matches(online, card["id"], card["orientation"], meaning["excerpt"]):
@@ -527,7 +543,7 @@ def show_recap(interpretation, entry):
                 prose(entry["understanding"])
 
 
-def show_review(round_data, review, readings, config):
+def show_review(round_data, review, readings, config, mode):
     if review.get("skipped"):
         st.subheader("回看本轮结果")
         st.info("本轮没有选中要核对的句子。")
@@ -538,7 +554,7 @@ def show_review(round_data, review, readings, config):
     reading = readings[selected]
     interpretation = reading["interpretation"]
     entry = review.setdefault("entries", {}).setdefault(selected, {})
-    key = f"{round_data['serial']}_model_{selected}"
+    key = f"{round_data['serial']}_{mode}_{selected}"
     st.subheader("核对你选中的那一句")
     prose(interpretation)
     if entry.get("status") == "暂未确认":
@@ -600,41 +616,65 @@ def show_readings(round_data, cards, config, book, verify_online):
     positions = SPREADS[round_data["spread"]]
     st.subheader("三条解读")
     cached = round_data["readings"]
-    readings = cached.get("model")
-    if not readings:
+    mode = reading_mode(round_data)
+    readings = cached.get(mode, [])
+    uses_book = any("page" in reading.get("meaning_reference", {}) for reading in readings)
+    refresh_from_book = bool(readings and book and not uses_book)
+    if not readings or refresh_from_book:
+        if refresh_from_book:
+            st.caption("这三条解读先前使用了内置摘要。现在可以用原书重新生成，之前的解读和核对会保留。")
         if not all(config):
             st.info("请先在左侧填好 API Key、Base URL 和模型名。")
-        elif st.button("生成三条解读", type="primary"):
+        elif st.button("用原书重新生成" if refresh_from_book else "生成三条解读", type="primary"):
             try:
                 with st.spinner("正在按三个牌位解读……"):
-                    cached["model"] = generate_readings(round_data, positions, cards, config, book)
+                    cached["book" if refresh_from_book else mode] = generate_readings(round_data, positions, cards, config, book)
             except (requests.RequestException, ValueError) as error:
                 show_error(error)
             else:
                 st.rerun()
-        return
-    review = round_data["reviews"].setdefault("model", {})
+        if not readings:
+            return
+    review = round_data["reviews"].setdefault(mode, {})
     online = None
-    if verify_online and any("page" in reading.get("meaning_reference", {}) for reading in readings):
+    if verify_online and uses_book:
         online = online_book()
         if not online:
             st.caption("暂时打不开 Wikisource。本轮仍可查看本地原书段落。")
     st.caption("有哪一句想用自己的经历核对？")
     for index, (card, position, reading) in enumerate(zip(cards, positions, readings)):
-        with st.container(key=f"reading_model_{round_data['serial']}_{index}"):
+        with st.container(key=f"reading_{mode}_{round_data['serial']}_{index}"):
             st.html(
                 f'<div class="reading-head">{html.escape(position)}'
                 f'<span>{html.escape(card["name"])} · {card["orientation"]}</span></div>'
             )
             with agent_says():
                 prose(reading["interpretation"])
+            meaning = reading.get("meaning_reference", {})
+            if "page" in meaning:
+                st.caption(f"引用 · Waite 原书第 {meaning['page']} 页")
+                prose(f"“{meaning['excerpt']}”")
             with st.expander("查看这条解读的依据"):
                 show_basis(card, position, reading, online)
-            if st.button("想核对这句", key=f"match_model_{round_data['serial']}_{index}", help=f"核对「{position}」的解读"):
+            if st.button("想核对这句", key=f"match_{mode}_{round_data['serial']}_{index}", help=f"核对「{position}」的解读"):
                 review.update(selected=index, skipped=False)
     if st.button("没有想核对的句子", type="tertiary"):
         review["skipped"] = True
-    show_review(round_data, review, readings, config)
+    show_review(round_data, review, readings, config, mode)
+    if mode == "book":
+        previous_entries = round_data["reviews"].get("model", {}).get("entries", {})
+        with st.expander("查看此前的解读与核对"):
+            for index, (position, reading) in enumerate(zip(positions, cached["model"])):
+                st.caption(position)
+                prose(reading["interpretation"])
+                entry = previous_entries.get(index, {})
+                if entry.get("event"):
+                    st.caption("此前补充的经历")
+                    prose(entry["event"])
+                if entry.get("status"):
+                    st.caption(entry["status"])
+                if entry.get("understanding"):
+                    prose(entry["understanding"])
 
 
 st.set_page_config(page_title="对牌", layout="centered")
@@ -648,6 +688,16 @@ st.title("对牌")
 st.html('<p class="tagline">抽三张牌，看清每条解读从哪来，再用你自己的经历核对。</p>')
 
 round_data = st.session_state.get("three_card_round")
+cards = []
+positions = ()
+draw_error = ""
+if round_data and round_data["confirmed"]:
+    try:
+        cards = drawn_cards(round_data)
+        positions = SPREADS[round_data["spread"]]
+    except ValueError as error:
+        draw_error = str(error)
+readings = round_data["readings"].get(reading_mode(round_data), []) if round_data else []
 with st.sidebar:
     st.subheader("模型设置")
     config = (
@@ -656,7 +706,7 @@ with st.sidebar:
         st.text_input("模型名", value="gpt-4o-mini").strip(),
     )
     st.caption("问题和选中的牌面会发送给配置的模型服务商。你可以选择是否把经历发给 Agent 对照。")
-    book, verify_online = show_book_settings()
+    book, verify_online = show_book_settings(cards, positions, readings)
     with st.expander("用了哪些函数"):
         st.markdown(
             "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
@@ -667,7 +717,6 @@ with st.sidebar:
             "- `generate_readings()` 生成三条解读，并核对牌位、正逆位及引用的牌义。\n"
             "- `ask_model()` 把已抽到的牌和对应牌义交给模型，生成措辞和联想。"
         )
-        readings = round_data["readings"].get("model", []) if round_data else []
         source_count = sum("meaning_reference" in reading for reading in readings)
         retrieved = sum(
             1 + len(reading["other_passages"])
@@ -703,10 +752,8 @@ else:
     with planning:
         show_plan(round_data, config)
     if round_data["confirmed"]:
-        try:
-            cards = drawn_cards(round_data)
-        except ValueError as error:
-            st.error(str(error))
+        if draw_error:
+            st.error(draw_error)
             st.stop()
         show_spread(round_data, cards)
         if len(cards) == 3:
