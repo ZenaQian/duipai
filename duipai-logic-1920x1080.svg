@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc">
+<title id="title">🔮 塔罗解读助手</title><desc id="desc">需求、痛点、研究问题、体验流程与实现方式的横版逻辑图。</desc>
+<defs>
+<marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#635075"/></marker>
+<radialGradient id="orb" cx="36%" cy="28%" r="74%"><stop offset="0%" stop-color="#efdaff"/><stop offset="59%" stop-color="#a275cd"/><stop offset="100%" stop-color="#5b347e"/></radialGradient>
+<style>
+text{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#292039}
+.title{font-size:66px;font-weight:750}.subtitle{font-size:25px;fill:#544961}
+.section{font-size:28px;font-weight:700;fill:#59416f}.heading{font-size:24px;font-weight:700}
+.body,.method{font-size:20px;fill:#544961}.branch{font-size:18px;fill:#59416f}
+.plain,.violet,.green{stroke:#c6b7cf;stroke-width:1.5}.plain{fill:#fffdf6}.violet{fill:#eee6f4}.green{fill:#e8eee1}
+.arrow{fill:none;stroke:#635075;stroke-width:2;stroke-linejoin:round}.loop{stroke-dasharray:6 6}
+</style></defs>
+<rect width="1920" height="1080" fill="#f6f3eb"/>
+<g aria-hidden="true"><path d="M83 97H121L132 112Q103 125 74 112Z" fill="#59416f"/><circle cx="103" cy="77" r="30" fill="url(#orb)" stroke="#674385" stroke-width="2"/><path d="M97 55L100 63L108 66L100 69L97 77L94 69L86 66L94 63Z" fill="#fff8ff"/><circle cx="116" cy="80" r="3" fill="#fff8ff"/></g>
+<text x="150" y="101" class="title">塔罗解读助手</text><text x="151" y="140" class="subtitle">看牌面解读，也可以带着自己的经历再读一次。</text>
+<path d="M65 162H1855M65 994H1855" stroke="#cbbfd0" stroke-width="1.5"/>
+<text x="65" y="197" class="section">为什么做</text><text x="600" y="197" class="section">怎么体验</text>
+<path d="M303 353V383" class="arrow" marker-end="url(#head)"/>
+<path d="M303 520V550" class="arrow" marker-end="url(#head)"/>
+<path d="M880 286H925" class="arrow" marker-end="url(#head)"/>
+<path d="M1205 286H1250" class="arrow" marker-end="url(#head)"/>
+<path d="M1530 286H1575" class="arrow" marker-end="url(#head)"/>
+<path d="M1715 355V379H1225V403" class="arrow" marker-end="url(#head)"/>
+<path d="M1110 502V525H920V550" class="arrow" marker-end="url(#head)"/>
+<path d="M1340 502V525H1645V550" class="arrow" marker-end="url(#head)"/>
+<path d="M920 653V700" class="arrow" marker-end="url(#head)"/>
+<path d="M900 803V854" class="arrow" marker-end="url(#head)"/>
+<path d="M1195 754H1555V854" class="arrow" marker-end="url(#head)"/>
+<path d="M1855 910H1881V710H1195" class="arrow loop" marker-end="url(#head)"/>
+<rect x="65" y="216" width="476" height="137" rx="15" class="plain"/><text x="85" y="252" class="heading">用户需求</text><text x="85" y="286" class="body">遇到作业、课堂反馈或合作中的卡点时，</text><text x="85" y="316" class="body">想换个角度理解发生过的事。</text>
+<rect x="65" y="383" width="476" height="137" rx="15" class="plain"/><text x="85" y="419" class="heading">痛点</text><text x="85" y="453" class="body">塔罗解读听起来很贴合，却可以套进</text><text x="85" y="483" class="body">很多情境，难以说清它对应哪件事。</text>
+<rect x="65" y="550" width="476" height="145" rx="15" class="violet"/><text x="85" y="586" class="heading">研究问题</text><text x="85" y="620" class="body">展示解读依据，再邀请用户讲一段经历，</text><text x="85" y="650" class="body">能否帮助用户说清哪句对应哪件事？</text>
+<rect x="600" y="216" width="280" height="139" rx="15" class="plain"/><text x="620" y="252" class="heading">提出问题</text><text x="620" y="286" class="body">用户讲一件日常困惑。</text><text x="620" y="316" class="body">Agent 提炼，用户确认。</text>
+<rect x="925" y="216" width="280" height="139" rx="15" class="plain"/><text x="945" y="252" class="heading">确认牌阵</text><text x="945" y="286" class="body">选择时间线或处境牌阵。</text><text x="945" y="316" class="body">明确各个牌位的作用。</text>
+<rect x="1250" y="216" width="280" height="139" rx="15" class="plain"/><text x="1270" y="252" class="heading">亲手选牌</text><text x="1270" y="286" class="body">从大阿卡纳中翻牌，</text><text x="1270" y="316" class="body">按顺序放入牌位。</text>
+<rect x="1575" y="216" width="280" height="139" rx="15" class="plain"/><text x="1595" y="252" class="heading">阅读整组解读</text><text x="1595" y="286" class="body">Agent 串起牌面与牌位。</text><text x="1595" y="316" class="body">可展开原文和页码。</text>
+<rect x="1010" y="403" width="430" height="99" rx="15" class="violet"/><text x="1030" y="439" class="heading">想到一件具体的事吗？</text><text x="1030" y="473" class="body">可以聊聊，也可以读到这里。</text>
+<rect x="645" y="550" width="550" height="103" rx="15" class="violet"/><text x="665" y="586" class="heading">讲一段经历</text><text x="665" y="620" class="body">描述当时发生了什么，可请 Agent 提示。</text>
+<rect x="1435" y="550" width="420" height="103" rx="15" class="plain"/><text x="1455" y="586" class="heading">先看到这里</text><text x="1455" y="620" class="body">本轮牌阵和解读仍可查看。</text>
+<rect x="645" y="700" width="550" height="103" rx="15" class="green"/><text x="665" y="736" class="heading">带着经历重读牌阵</text><text x="665" y="770" class="body">说清哪些地方贴合、哪些仍是联想。</text>
+<rect x="600" y="854" width="600" height="111" rx="15" class="violet"/><text x="620" y="890" class="heading">你讲的事，改了哪一句？</text><text x="620" y="924" class="body">对照原句、用户原话和更新后的读法。</text>
+<rect x="1255" y="854" width="600" height="111" rx="15" class="violet"/><text x="1275" y="890" class="heading">同一句，还能说中什么？</text><text x="1275" y="924" class="body">比较不同情境，补一个能区分它们的细节。</text>
+<text x="941" y="519" class="branch">想聊聊</text><text x="1490" y="519" class="branch">暂时想不到</text><text x="1440" y="701" class="branch">补充后可再读一次</text>
+<text x="65" y="1045" class="section">实现方式</text><text x="245" y="1045" class="method">Python 洗牌与校验</text><text x="555" y="1045" class="method">本地牌义检索与出处</text><text x="890" y="1045" class="method">结构化提示词</text><text x="1150" y="1045" class="method">状态机与会话记忆</text><text x="1495" y="1045" class="method">可选联网查阅</text>
+</svg>
