@@ -3,6 +3,7 @@ import html
 import json
 import random
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
 import requests
@@ -311,9 +312,9 @@ def get_card_meaning(card_id, orientation):
     }
 
 
-def read_book(source, filename=None):
+def read_book(path):
     try:
-        return load_pdf(source, filename), ""
+        return load_pdf(path), ""
     except ValueError as error:
         return {}, str(error)
 
@@ -321,6 +322,16 @@ def read_book(source, filename=None):
 @st.cache_data(show_spinner=False)
 def local_book(path, modified, size):
     return read_book(path)
+
+
+def read_uploaded_book(uploaded):
+    try:
+        with TemporaryDirectory(prefix="duipai-book-") as directory:
+            path = Path(directory) / Path(uploaded.name).name
+            path.write_bytes(uploaded.getbuffer())
+            return read_book(path)
+    except OSError:
+        return {}, "暂时无法读取上传的 PDF。可以重新上传，或把文件放入 sources 文件夹。"
 
 
 def clear_uploaded_book():
@@ -350,7 +361,7 @@ def show_book_settings():
         filename = uploaded.name
         if "uploaded_book_index" not in st.session_state:
             with st.spinner("正在读取原书并切块……"):
-                st.session_state["uploaded_book_index"] = read_book(uploaded, filename)
+                st.session_state["uploaded_book_index"] = read_uploaded_book(uploaded)
         book, error = st.session_state["uploaded_book_index"]
     elif SOURCES.is_dir():
         files = sorted(path for path in SOURCES.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
