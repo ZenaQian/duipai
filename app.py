@@ -432,19 +432,24 @@ def generate_readings(round_data, positions, cards, config, book):
     image_candidates = [retrieve_passage(book, card["id"], SYMBOLS) for card in cards]
     result = ask_model(
         config,
-        '按照给定的三张牌和顺序解读，每个牌位写一条可核对的联想。每条写一个可能的具体言行或迹象。'
+        '按给定顺序逐张讲牌。像面对面读牌一样用自然中文讲清楚牌面、牌位和推断之间的联系。'
+        'card_analysis 用两到三句。先指出 detail 或所选图像资料里一两个实际可见的细节，再解释它们的象征，'
+        '明确结合给定的 orientation 和 position，说清这张牌在本轮的读法。沿用同一个细节来引出后面的推断。'
+        'interpretation 只写一个贴合 confirmed_question 的可能推断，落到一件可以观察或回忆的事。用「可能」等词标明它是猜想。'
+        '不要把用户没说过的细节当作已经发生的事，也不要笼统断言性格或预测未来。'
+        'verification_question 写一个稍后用来核对这条推断的中文问句，请用户回想具体的场景、言行或顺序。'
+        '不要预设推断成立，给用户留下说对不上或想不起来的空间。不要把核对问题写进前两段。'
         '每个牌位从 sources 中选一条与 confirmed_question 最相关的资料，逐字照填该牌位的 orientation 和选中资料的 meaning_id。'
         '牌义只能来自选中的 text。context 是同方向的完整条目，仅用于理解代词与上下文。'
         'meaning_excerpt 必须逐字摘录选中 text 中实际使用的连续短语，至少两个字符，英文保持原样。'
         'image_sources 有资料时另选一段，用 symbol_id 和 symbol_excerpt 返回该段编号与逐字摘录。'
-        '优先选讲具体可见图案的短语，并说明符号如何联系到用户的问题。image_sources 为空时这两个字段均留空。'
-        '用中文解释它和用户的问题如何关联。'
-        'focus 是从同一条 interpretation 逐字截取、方便追问具体经历的短语，2 至 24 字。'
+        '优先选择 card_analysis 实际讲到的可见图案。image_sources 为空时这两个字段均留空。'
         'quote 从 original 原文逐字摘录。association 说明你采用了资料中的哪一点，如何结合牌位和原话形成这条联想。'
-        '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","interpretation":"两句以内的解读",'
+        '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","card_analysis":"先讲牌面再结合方向和牌位",'
+        '"interpretation":"一个可能的推断","verification_question":"针对这条推断的核对问题？",'
         '"meaning_id":"给定牌义编号","meaning_excerpt":"用到的牌义短语",'
         '"symbol_id":"图像段落编号","symbol_excerpt":"实际使用的图像短语",'
-        '"focus":"解读内的短语","quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
+        '"quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
         {"original": original, "confirmed_question": round_data["question"], "spread": [
             {
                 "position": position,
@@ -477,11 +482,13 @@ def generate_readings(round_data, positions, cards, config, book):
         if len(meaning_excerpt) < 2 or meaning_excerpt not in meaning["summary"]:
             raise ValueError("模型引用的短语与本地牌义不一致，可以用已选的牌重试。")
         excerpt = item.get("quote")
-        interpretation = required_text(item, "interpretation")
-        focus = item.get("focus")
+        verification_question = required_text(item, "verification_question")
+        if not verification_question.endswith(("？", "?")):
+            raise ValueError("模型没有给出可用于核对的问题，可以用已选的牌重试。")
         reading = {
-            "interpretation": interpretation,
-            "focus": focus if isinstance(focus, str) and 2 <= len(focus) <= 24 and focus in interpretation else "",
+            "card_analysis": required_text(item, "card_analysis"),
+            "interpretation": required_text(item, "interpretation"),
+            "verification_question": verification_question,
             "association": required_text(item, "association"),
             "quote": excerpt if isinstance(excerpt, str) and excerpt.strip() and excerpt in original else original[:80],
             "meaning_reference": dict(meaning, excerpt=meaning_excerpt),
@@ -506,12 +513,13 @@ def show_basis(card, position, reading, online):
     st.markdown(f"[牌面插画]({artwork})")
     if symbol := reading.get("symbol_reference"):
         st.caption(f"牌面象征 · {passage_source(symbol)}")
+        prose(f"引用短语 · “{symbol['excerpt']}”")
         prose(symbol["summary"])
     meaning = reading.get("meaning_reference")
     if meaning and "page" in meaning:
-        st.caption(f"本轮选中的原书段落 · {card['orientation']}")
+        st.caption(f"{card['orientation']}牌义 · A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3 · 原书第 {meaning['page']} 页")
+        prose(f"引用短语 · “{meaning['excerpt']}”")
         prose(meaning["summary"])
-        st.caption(f"A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3 · 原书第 {meaning['page']} 页")
         if online is not None:
             if online_matches(online, card["id"], card["orientation"], meaning["excerpt"]):
                 reference = ONLINE_SECTION.split("#")[0] + "#" + meaning["page"].split("–")[0]
@@ -543,8 +551,9 @@ def show_basis(card, position, reading, online):
 def compare_with_event(config, interpretation, event):
     data = ask_model(
         config,
-        '对照原解读和用户回忆的具体事件。仅根据用户写出的内容，分别指出哪一部分有具体对应，'
-        '哪一部分仍是联想。若找不到直接对应，说明还无法确认。返回 {"fits":"对应的部分","inference":"仍是联想的部分"}。',
+        '对照原推断和用户回忆的具体事件。仅根据用户写出的内容，指出哪些具体言行支持推断，'
+        '哪些与它不符，哪些细节还未知。没有支持时明确写找不到直接对应。'
+        '返回 {"fits":"能对应的部分","inference":"对不上或暂时无法判断的地方"}。',
         {"interpretation": interpretation, "event": event},
     )
     return required_text(data, "fits"), required_text(data, "inference")
@@ -555,7 +564,7 @@ def show_recap(interpretation, entry):
     with st.container(key="recap_box"):
         original, event, conclusion = st.columns(3, gap="medium")
         with original:
-            st.caption("原解读")
+            st.caption("原推断")
             prose(interpretation)
         with event:
             st.caption("你补充的经历")
@@ -583,7 +592,7 @@ def show_review(round_data, review, readings, config, mode):
     interpretation = reading["interpretation"]
     entry = review.setdefault("entries", {}).setdefault(selected, {})
     key = f"{round_data['serial']}_{mode}_{selected}"
-    st.subheader("核对你选中的那一句")
+    st.subheader("核对你选中的推断")
     prose(interpretation)
     if entry.get("status") == "暂未确认":
         show_recap(interpretation, entry)
@@ -591,8 +600,10 @@ def show_review(round_data, review, readings, config, mode):
             entry.pop("status", None)
             st.rerun()
         return
-    focus = reading.get("focus")
-    prompt = f"「{focus}」让你想到哪一次？当时发生了什么？" if focus else "你想到的是哪一次？当时发生了什么？"
+    prompt = reading.get("verification_question")
+    if not prompt:
+        focus = reading.get("focus")
+        prompt = f"「{focus}」让你想到哪一次？当时发生了什么？" if focus else "你想到的是哪一次？当时发生了什么？"
     with st.form(f"events_{key}"):
         event = st.text_area(prompt, value=entry.get("event", ""), max_chars=900)
         if st.form_submit_button("记录这件事", type="primary"):
@@ -621,7 +632,7 @@ def show_review(round_data, review, readings, config, mode):
         return
     fits, inference = entry["comparison"]
     with agent_says():
-        for label, detail in (("能对应的部分", fits), ("仍是联想的部分", inference)):
+        for label, detail in (("能对应的部分", fits), ("对不上或还无法判断的地方", inference)):
             st.caption(label)
             prose(detail)
     with st.form(f"judgment_{key}_{entry['revision']}"):
@@ -675,7 +686,6 @@ def show_readings(round_data, cards, config, book, verify_online):
         online = online_book()
         if not online:
             st.caption("暂时打不开 Wikisource。本轮仍可查看本地原书段落。")
-    st.caption("有哪一句想用自己的经历核对？")
     for index, (card, position, reading) in enumerate(zip(cards, positions, readings)):
         with st.container(key=f"reading_{mode}_{round_data['serial']}_{index}"):
             st.html(
@@ -683,19 +693,15 @@ def show_readings(round_data, cards, config, book, verify_online):
                 f'<span>{html.escape(card["name"])} · {card["orientation"]}</span></div>'
             )
             with agent_says():
+                if analysis := reading.get("card_analysis"):
+                    prose(analysis)
+                    st.markdown("**一种可能的推断**")
                 prose(reading["interpretation"])
-            meaning = reading.get("meaning_reference", {})
-            if "page" in meaning:
-                st.caption(f"引用 · Waite 原书第 {meaning['page']} 页")
-                prose(f"“{meaning['excerpt']}”")
-            if symbol := reading.get("symbol_reference"):
-                st.caption(f"牌面象征 · {passage_source(symbol)}")
-                prose(f"“{symbol['excerpt']}”")
             with st.expander("查看这条解读的依据"):
                 show_basis(card, position, reading, online)
-            if st.button("想核对这句", key=f"match_{mode}_{round_data['serial']}_{index}", help=f"核对「{position}」的解读"):
+            if st.button("想核对这条推断", key=f"match_{mode}_{round_data['serial']}_{index}", help=f"核对「{position}」的解读"):
                 review.update(selected=index, skipped=False)
-    if st.button("没有想核对的句子", type="tertiary"):
+    if st.button("没有想核对的推断", type="tertiary"):
         review["skipped"] = True
     show_review(round_data, review, readings, config, mode)
     if mode != "model":
@@ -707,6 +713,8 @@ def show_readings(round_data, cards, config, book, verify_online):
                 previous_entries = round_data["reviews"].get(previous_mode, {}).get("entries", {})
                 for index, (position, reading) in enumerate(zip(positions, previous)):
                     st.caption(position)
+                    if analysis := reading.get("card_analysis"):
+                        prose(analysis)
                     prose(reading["interpretation"])
                     entry = previous_entries.get(index, {})
                     if entry.get("event"):
