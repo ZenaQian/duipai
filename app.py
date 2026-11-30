@@ -10,8 +10,9 @@ import streamlit as st
 
 
 ASSETS = Path(__file__).with_name("duipai_assets")
-WAITE_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_2"
-WAITE_REVERSALS_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_3"
+WAITE_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_3"
+WAITE_SECTION = "THE GREATER ARCANA AND THEIR DIVINATORY MEANINGS"
+WAITE_ENTRY_NAMES = {8: "Fortitude", 20: "The Last Judgment"}
 DEFAULT_BASE_URL = "https://api.openai-proxy.org/v1"
 CARDS = {card["id"]: card for card in json.loads((ASSETS / "deck.json").read_text(encoding="utf-8"))}
 SPREADS = {
@@ -294,15 +295,32 @@ def show_spread(round_data, cards):
                 st.html('<div class="slot-empty">等待选牌</div>')
 
 
+def get_card_meaning(card_id, orientation):
+    card = CARDS[card_id]
+    summary = card.get("waite", {}).get(orientation)
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("本地牌义库缺少对应条目，请更新 duipai_assets/deck.json 后重试。")
+    direction = "reversed" if orientation == "逆位" else "upright"
+    return {
+        "id": f"waite-{card_id:02}-{direction}",
+        "summary": summary,
+        "entry": WAITE_ENTRY_NAMES.get(card_id, card["english"]),
+    }
+
+
 def generate_readings(round_data, positions, cards, config):
     original = round_data["original"]
+    meanings = [get_card_meaning(card["id"], card["orientation"]) for card in cards]
     result = ask_model(
         config,
         '按照给定的三张牌和顺序解读，每个牌位写一条可核对的联想。每条写一个可能的具体言行或迹象。'
-        'orientation 是这张牌实际的正位或逆位，逐字照填。只用与该方向对应的 meaning 作为牌义依据。'
+        '逐字照填每个牌位的 orientation 和 meaning_id。'
+        '牌义只能来自该牌位的 meaning_summary，不得凭记忆补充。meaning_excerpt 是摘要中实际用到的连续短语，逐字摘录，至少两个字。'
+        '把书中的传统说法与对用户问题的联想区分开。'
         'focus 是从同一条 interpretation 逐字截取、方便追问具体经历的短语，2 至 24 字。'
-        'quote 从 original 原文逐字摘录。association 解释如何从牌面细节、牌位和该原话联想到这条解读。'
+        'quote 从 original 原文逐字摘录。association 说明你采用了摘要中的哪一点，如何结合牌位和原话形成这条联想。'
         '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","interpretation":"两句以内的解读",'
+        '"meaning_id":"给定牌义编号","meaning_excerpt":"用到的牌义短语",'
         '"focus":"解读内的短语","quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
         {"original": original, "confirmed_question": round_data["question"], "spread": [
             {
@@ -310,20 +328,26 @@ def generate_readings(round_data, positions, cards, config):
                 "card": card["name"],
                 "orientation": card["orientation"],
                 "detail": card["detail"],
-                "meaning": card["meaning"],
+                "meaning_id": meaning["id"],
+                "meaning_summary": meaning["summary"],
             }
-            for position, card in zip(positions, cards)
+            for position, card, meaning in zip(positions, cards, meanings)
         ]},
     )
     items = result.get("items")
     if not isinstance(items, list) or len(items) != 3:
         raise ValueError("这一轮需要三条解读，可以用已选的牌重试。")
     readings = []
-    for position, card, item in zip(positions, cards, items):
+    for position, card, meaning, item in zip(positions, cards, meanings, items):
         if required_text(item, "position") != position:
             raise ValueError("模型返回的牌位顺序不一致，可以用已选的牌重试。")
         if required_text(item, "orientation") != card["orientation"]:
             raise ValueError("模型返回的正逆位与抽牌结果不一致，可以用已选的牌重试。")
+        if required_text(item, "meaning_id") != meaning["id"]:
+            raise ValueError("模型引用的牌义与该牌位不一致，可以用已选的牌重试。")
+        meaning_excerpt = required_text(item, "meaning_excerpt")
+        if len(meaning_excerpt) < 2 or meaning_excerpt not in meaning["summary"]:
+            raise ValueError("模型引用的短语与本地牌义不一致，可以用已选的牌重试。")
         excerpt = item.get("quote")
         interpretation = required_text(item, "interpretation")
         focus = item.get("focus")
@@ -332,17 +356,28 @@ def generate_readings(round_data, positions, cards, config):
             "focus": focus if isinstance(focus, str) and 2 <= len(focus) <= 24 and focus in interpretation else "",
             "association": required_text(item, "association"),
             "quote": excerpt if isinstance(excerpt, str) and excerpt.strip() and excerpt in original else original[:80],
+            "meaning_reference": dict(meaning, excerpt=meaning_excerpt),
         })
     return readings
 
 
 def show_basis(card, position, reading):
-    st.caption(f"牌面细节与牌义参考 · {card['orientation']}")
-    prose(f"{card['detail']} 可联想到{card['meaning']}。")
+    st.caption("牌面细节")
+    prose(card["detail"])
     filename = card.get("source_file") or f"RWS Tarot 1910 - {card['id']:02} {card['english']}.png".replace(" ", "_")
     artwork = "https://commons.wikimedia.org/wiki/File:" + quote(filename)
-    reference = WAITE_REVERSALS_SOURCE if card["orientation"] == "逆位" else WAITE_SOURCE
-    st.markdown(f"[牌面插画]({artwork}) · [Waite 参考资料]({reference})")
+    st.markdown(f"[牌面插画]({artwork})")
+    meaning = reading.get("meaning_reference")
+    if meaning:
+        st.caption(f"传统牌义节选 · {card['orientation']} · 中文摘要")
+        prose(meaning["summary"])
+        st.caption(f"本条解读采用 · {meaning['excerpt']}")
+        reference = f"{WAITE_SOURCE}#:~:text={quote(WAITE_SECTION)}"
+        st.markdown(f"[A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3]({reference})")
+        st.caption(f"原书条目 · {meaning['entry']}")
+    else:
+        st.caption("本轮使用的牌义 · 旧版")
+        prose(card["meaning"])
     st.caption("牌位")
     prose(position)
     st.caption("你的原话")
@@ -497,6 +532,7 @@ st.html(f"<style>{deck_styles}</style>")
 st.title("对牌")
 st.html('<p class="tagline">抽三张牌，看清每条解读从哪来，再用你自己的经历核对。</p>')
 
+round_data = st.session_state.get("three_card_round")
 with st.sidebar:
     st.subheader("模型设置")
     config = (
@@ -510,15 +546,19 @@ with st.sidebar:
             "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
             "- `random.getrandbits(1)` 洗牌时为每张牌独立定正逆位，各一半机会。\n"
             "- `choose_slot()` 按你的点击顺序选牌，最多三张，不重复。\n"
-            "- `drawn_cards()` 核对牌数、重复和选牌位置，再从本地牌义表取对应的牌义。\n"
-            "- `generate_readings()` 生成三条解读，并核对模型返回的牌位和正逆位。\n"
+            "- `drawn_cards()` 核对牌数、重复和选牌位置。\n"
+            "- `get_card_meaning()` 按牌和正逆位查本地资料，带回对应出处。\n"
+            "- `generate_readings()` 生成三条解读，并核对牌位、正逆位及引用的牌义。\n"
             "- `ask_model()` 把已抽到的牌和对应牌义交给模型，生成措辞和联想。"
         )
-    if "three_card_round" in st.session_state and st.button("开始新一轮"):
+        readings = round_data["readings"].get("model", []) if round_data else []
+        source_count = sum("meaning_reference" in reading for reading in readings)
+        if source_count:
+            st.caption(f"本轮已引用 {source_count} 条本地牌义")
+    if round_data is not None and st.button("开始新一轮"):
         del st.session_state["three_card_round"]
         st.rerun()
 
-round_data = st.session_state.get("three_card_round")
 show_stages(round_data)
 if round_data is None:
     with st.form("initial_question"):
