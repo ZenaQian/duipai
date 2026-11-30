@@ -11,6 +11,7 @@ import streamlit as st
 
 ASSETS = Path(__file__).with_name("duipai_assets")
 WAITE_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_2"
+WAITE_REVERSALS_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_3"
 DEFAULT_BASE_URL = "https://api.openai-proxy.org/v1"
 CARDS = {card["id"]: card for card in json.loads((ASSETS / "deck.json").read_text(encoding="utf-8"))}
 SPREADS = {
@@ -142,6 +143,7 @@ def next_round(question):
         "question_confirmed": False,
         "confirmed": False,
         "deck": random.sample(list(CARDS), len(CARDS)),
+        "reversed_slots": {slot for slot in range(len(CARDS)) if random.getrandbits(1)},
         "picks": [],
         "readings": {},
         "reviews": {},
@@ -150,7 +152,7 @@ def next_round(question):
 
 def choose_slot(round_data, slot):
     picks = round_data["picks"]
-    if round_data["confirmed"] and len(picks) < 3 and slot not in picks:
+    if round_data["confirmed"] and len(picks) < 3 and 0 <= slot < len(round_data["deck"]) and slot not in picks:
         picks.append(slot)
 
 
@@ -260,7 +262,26 @@ def show_deck(round_data):
 
 
 def drawn_cards(round_data):
-    return [CARDS[round_data["deck"][slot]] for slot in round_data["picks"]]
+    deck = round_data["deck"]
+    picks = round_data["picks"]
+    if len(deck) != len(CARDS) or set(deck) != set(CARDS):
+        raise ValueError("本轮牌堆有缺牌或重复，请开始新一轮。")
+    if len(picks) > 3 or len(set(picks)) != len(picks) or any(
+        not isinstance(slot, int) or not 0 <= slot < len(deck) for slot in picks
+    ):
+        raise ValueError("本轮选牌记录有误，请开始新一轮。")
+
+    reversed_slots = round_data.get("reversed_slots", ())
+    cards = []
+    for slot in picks:
+        card = CARDS[deck[slot]]
+        is_reversed = slot in reversed_slots
+        cards.append(dict(
+            card,
+            orientation="逆位" if is_reversed else "正位",
+            meaning=card["reversed_meaning"] if is_reversed else card["meaning"],
+        ))
+    return cards
 
 
 def show_spread(round_data, cards):
@@ -270,10 +291,11 @@ def show_spread(round_data, cards):
             st.html(f'<div class="slot-label">{html.escape(position)}</div>')
             if index < len(cards):
                 card = cards[index]
-                with st.container(key=f"revealed_{round_data['serial']}_{index}_{card['id']}"):
+                face = "reversed" if card["orientation"] == "逆位" else "upright"
+                with st.container(key=f"revealed_{round_data['serial']}_{index}_{card['id']}_{face}"):
                     st.image(ASSETS / "cards" / f"{card['id']:02}.webp", width=150)
                     st.html(
-                        f'<div class="card-name">{html.escape(card["name"])}'
+                        f'<div class="card-name">{html.escape(card["name"])} · {card["orientation"]}'
                         f'<span>{html.escape(card["english"])}</span></div>'
                     )
             else:
@@ -285,22 +307,29 @@ def generate_readings(round_data, positions, cards, config):
     if config is None:
         return [
             {
-                "interpretation": f"这张牌让人想到，或许可以{card['meaning']}。{POSITION_NOTES[position]}",
+                "interpretation": f"这张牌是{card['orientation']}，可以试着{card['meaning']}。{POSITION_NOTES[position]}",
                 "quote": original[:80],
                 "focus": card["meaning"],
-                "association": f"这里把「{card['meaning']}」放在「{position}」牌位，形成一个可核对的角度。",
+                "association": f"这里把{card['orientation']}的「{card['meaning']}」放在「{position}」牌位核对。",
             }
             for position, card in zip(positions, cards)
         ]
     result = ask_model(
         config,
         '按照给定的三张牌和顺序解读，每个牌位写一条可核对的联想。每条写一个可能的具体言行或迹象。'
+        'orientation 是这张牌实际的正位或逆位，逐字照填。只用与该方向对应的 meaning 作为牌义依据。'
         'focus 是从同一条 interpretation 逐字截取、方便追问具体经历的短语，2 至 24 字。'
         'quote 从 original 原文逐字摘录。association 解释如何从牌面细节、牌位和该原话联想到这条解读。'
-        '返回 {"items":[{"position":"给定牌位","interpretation":"两句以内的解读",'
+        '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","interpretation":"两句以内的解读",'
         '"focus":"解读内的短语","quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
         {"original": original, "confirmed_question": round_data["question"], "spread": [
-            {"position": position, "card": card["name"], "detail": card["detail"], "meaning": card["meaning"]}
+            {
+                "position": position,
+                "card": card["name"],
+                "orientation": card["orientation"],
+                "detail": card["detail"],
+                "meaning": card["meaning"],
+            }
             for position, card in zip(positions, cards)
         ]},
     )
@@ -308,9 +337,11 @@ def generate_readings(round_data, positions, cards, config):
     if not isinstance(items, list) or len(items) != 3:
         raise ValueError("这一轮需要三条解读，可以用已选的牌重试。")
     readings = []
-    for position, item in zip(positions, items):
+    for position, card, item in zip(positions, cards, items):
         if required_text(item, "position") != position:
             raise ValueError("模型返回的牌位顺序不一致，可以用已选的牌重试。")
+        if required_text(item, "orientation") != card["orientation"]:
+            raise ValueError("模型返回的正逆位与抽牌结果不一致，可以用已选的牌重试。")
         excerpt = item.get("quote")
         interpretation = required_text(item, "interpretation")
         focus = item.get("focus")
@@ -324,11 +355,12 @@ def generate_readings(round_data, positions, cards, config):
 
 
 def show_basis(card, position, reading):
-    st.caption("牌面细节与牌义参考")
+    st.caption(f"牌面细节与牌义参考 · {card['orientation']}")
     prose(f"{card['detail']} 可联想到{card['meaning']}。")
     filename = card.get("source_file") or f"RWS Tarot 1910 - {card['id']:02} {card['english']}.png".replace(" ", "_")
     artwork = "https://commons.wikimedia.org/wiki/File:" + quote(filename)
-    st.markdown(f"[牌面插画]({artwork}) · [Waite《The Pictorial Key to the Tarot》]({WAITE_SOURCE})")
+    reference = WAITE_REVERSALS_SOURCE if card["orientation"] == "逆位" else WAITE_SOURCE
+    st.markdown(f"[牌面插画]({artwork}) · [Waite 参考资料]({reference})")
     st.caption("牌位")
     prose(position)
     st.caption("你的原话")
@@ -468,7 +500,10 @@ def show_readings(round_data, cards, config):
     st.caption("有哪一句想用自己的经历核对？")
     for index, (card, position, reading) in enumerate(zip(cards, positions, readings)):
         with st.container(key=f"reading_{mode}_{round_data['serial']}_{index}"):
-            st.html(f'<div class="reading-head">{html.escape(position)}<span>{html.escape(card["name"])}</span></div>')
+            st.html(
+                f'<div class="reading-head">{html.escape(position)}'
+                f'<span>{html.escape(card["name"])} · {card["orientation"]}</span></div>'
+            )
             with agent_says():
                 prose(reading["interpretation"])
             with st.expander("查看这条解读的依据"):
@@ -500,6 +535,18 @@ with st.sidebar:
             st.text_input("模型名", value="gpt-4o-mini").strip(),
         )
         st.caption("模型模式会把问题和选中的牌面传给配置的服务商。记录的经历由你决定是否请 Agent 对照。")
+    with st.expander("用了哪些函数"):
+        st.markdown(
+            "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
+            "- `random.getrandbits(1)` 洗牌时为每张牌独立定正逆位，各一半机会。\n"
+            "- `choose_slot()` 按你的点击顺序选牌，最多三张，不重复。\n"
+            "- `drawn_cards()` 核对牌数、重复和选牌位置，再从本地牌义表取对应的牌义。\n"
+            "- `generate_readings()` 生成三条解读，并核对模型返回的牌位和正逆位。"
+        )
+        if model_mode:
+            st.markdown("- `ask_model()` 把已抽到的牌和对应牌义交给模型，生成措辞和联想。")
+        else:
+            st.caption("示例模式使用本地牌义和预写句式。")
     if "three_card_round" in st.session_state and st.button("开始新一轮"):
         del st.session_state["three_card_round"]
         st.rerun()
@@ -526,7 +573,11 @@ else:
     with planning:
         show_plan(round_data, config)
     if round_data["confirmed"]:
-        cards = drawn_cards(round_data)
+        try:
+            cards = drawn_cards(round_data)
+        except ValueError as error:
+            st.error(str(error))
+            st.stop()
         show_spread(round_data, cards)
         if len(cards) == 3:
             if config is not None and not round_data["readings"]:
