@@ -2,9 +2,11 @@ import base64
 import html
 import json
 import random
+import re
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import requests
 import streamlit as st
@@ -72,13 +74,64 @@ def show_stages(round_data):
     st.html(f'<ol class="stages">{items}</ol>')
 
 
-def ask_model(config, task, data):
-    api_key, base_url, model = config
+def model_base_url(base_url):
     url = urlsplit(base_url)
     if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("请填服务商提供的 HTTPS Base URL，通常以 /v1 结尾。")
+    return base_url.rstrip("/")
+
+
+def list_provider_models(api_key, base_url):
+    response = requests.get(
+        f"{model_base_url(base_url)}/models",
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=(5, 12),
+        allow_redirects=False,
+    )
+    if 300 <= response.status_code < 400:
+        raise ValueError("模型列表接口返回了跳转，请核对 Base URL。")
+    response.raise_for_status()
+    data = response.json()
+    entries = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("服务商未返回可识别的模型列表，可以手动输入模型名。")
+    return sorted({
+        row["id"].strip()
+        for row in entries
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip()
+    }, key=str.casefold)
+
+
+def show_model_settings():
+    st.subheader("模型设置")
+    api_key = st.text_input("API Key", type="password").strip()
+    base_url = st.text_input("Base URL", value=DEFAULT_BASE_URL).strip()
+    provider = sha256(f"{base_url.rstrip('/')}\n{api_key}".encode()).hexdigest()
+    if st.button("获取模型列表", disabled=not (api_key and base_url)):
+        try:
+            with st.spinner("正在读取服务商的模型列表……"):
+                models = list_provider_models(api_key, base_url)
+        except (requests.RequestException, ValueError):
+            st.warning("未能获取模型列表。请确认 API Key 和 Base URL，或继续手动输入模型名。")
+        else:
+            st.session_state["provider_models"] = (provider, models)
+            if not models:
+                st.caption("服务商返回的模型列表为空，可以手动输入模型名。")
+    active_provider, models = st.session_state.get("provider_models", ("", []))
+    custom_model = st.text_input("模型名（手动输入）", value="gpt-4o-mini").strip()
+    chosen = ""
+    if active_provider == provider and models:
+        chosen = st.selectbox(
+            "服务商模型", ["", *models], key=f"provider_model_{provider}",
+            format_func=lambda value: value or "使用手动输入",
+        )
+    return api_key, base_url, chosen or custom_model
+
+
+def ask_model(config, task, data):
+    api_key, base_url, model = config
     response = requests.post(
-        f"{base_url.rstrip('/')}/chat/completions",
+        f"{model_base_url(base_url)}/chat/completions",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "model": model,
@@ -731,7 +784,67 @@ def show_earlier_readings(round_data, positions):
                     prose(entry["understanding"])
 
 
-def show_readings(round_data, cards, config, book, verify_online):
+def card_search_query(card):
+    direction = "reversed" if card["orientation"] == "逆位" else "upright"
+    return f"Rider Waite Smith {card['english']} {direction} tarot symbolism interpretation"
+
+
+def search_card_sources(query, api_key):
+    response = requests.get(
+        "https://api.search.brave.com/res/v1/web/search",
+        headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
+        params={"q": query, "count": 5},
+        timeout=(5, 12),
+        allow_redirects=False,
+    )
+    if 300 <= response.status_code < 400:
+        raise ValueError("搜索接口返回了跳转。")
+    response.raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("web", {}), dict):
+        raise ValueError("搜索接口未返回可识别的资料。")
+    entries = data.get("web", {}).get("results", [])
+    if not isinstance(entries, list):
+        raise ValueError("搜索接口未返回可识别的资料。")
+    results = []
+    for item in entries[:5]:
+        if not isinstance(item, dict):
+            continue
+        url, title, snippet = (item.get(field, "") for field in ("url", "title", "description"))
+        if not all(isinstance(value, str) for value in (url, title, snippet)):
+            continue
+        try:
+            link = urlsplit(url)
+            if link.scheme not in ("https", "http") or not link.hostname or link.username or link.password:
+                continue
+        except ValueError:
+            continue
+        results.append((url, html.unescape(re.sub(r"<[^>]*>", "", title)).strip() or link.hostname,
+                        html.unescape(re.sub(r"<[^>]*>", "", snippet)).strip()))
+    return results
+
+
+def show_external_sources(card, item, key, search_key):
+    with st.expander("查看更多网上资料"):
+        query = card_search_query(card)
+        st.link_button("在浏览器搜索这张牌", f"https://www.google.com/search?{urlencode({'q': query})}", key=f"web_{key}")
+        if search_key and st.button("在这里加载搜索结果", key=f"search_{key}"):
+            try:
+                with st.spinner("正在搜索牌面与牌义资料……"):
+                    item["web_sources"] = search_card_sources(query, search_key)
+            except (requests.RequestException, ValueError):
+                st.warning("暂时未能加载搜索结果。可以检查搜索 Key，或在浏览器打开搜索。")
+        if "web_sources" in item:
+            if not item["web_sources"]:
+                st.caption("这一轮没有返回网页资料。")
+            for index, (url, title, snippet) in enumerate(item["web_sources"]):
+                prose(title)
+                if snippet:
+                    prose(snippet)
+                st.link_button("打开来源", url, key=f"result_{key}_{index}")
+
+
+def show_readings(round_data, cards, config, book, verify_online, search_key):
     positions = SPREADS[round_data["spread"]]
     st.subheader("这一组牌怎么读")
     reading = round_data.get("spread_reading")
@@ -741,13 +854,20 @@ def show_readings(round_data, cards, config, book, verify_online):
         or (retrieve_passage(book, card["id"], card["orientation"]) and "page" not in item["meaning_reference"])
         for card, item in zip(cards, items)
     )
-    if not reading or refresh_from_book:
+    model_changed = reading and config[2] and reading.get("model") != config[2]
+    if not reading or refresh_from_book or model_changed:
+        label = "解读这组牌"
+        if refresh_from_book:
+            label = "用原书重新解读牌阵"
+        elif model_changed:
+            label = "用当前模型重新解读"
         if not all(config):
             st.info("请先在左侧填好 API Key、Base URL 和模型名。")
-        elif st.button("用原书重新解读牌阵" if refresh_from_book else "解读这组牌", type="primary"):
+        elif st.button(label, type="primary"):
             try:
                 with st.spinner("正在把三张牌连起来读……"):
                     new_reading = generate_readings(round_data, positions, cards, config, book)
+                    new_reading["model"] = config[2]
             except (requests.RequestException, ValueError) as error:
                 show_error(error)
             else:
@@ -764,7 +884,8 @@ def show_readings(round_data, cards, config, book, verify_online):
         if not online:
             st.caption("暂时打不开 Wikisource。本轮仍可查看本地原书段落。")
     for index, (card, position, item) in enumerate(zip(cards, positions, items)):
-        with st.container(key=f"reading_spread_{round_data['serial']}_{index}"):
+        key = f"{round_data['serial']}_{index}"
+        with st.container(key=f"reading_spread_{key}"):
             st.html(
                 f'<div class="reading-head">{html.escape(position)}'
                 f'<span>{html.escape(card["name"])} · {card["orientation"]}</span></div>'
@@ -773,6 +894,7 @@ def show_readings(round_data, cards, config, book, verify_online):
                 prose(item["card_analysis"])
             with st.expander("查看这张牌的依据"):
                 show_basis(card, position, item, online)
+            show_external_sources(card, item, key, search_key)
     st.subheader("三张牌连起来")
     with agent_says():
         prose(reading["summary"])
@@ -802,14 +924,12 @@ if round_data and round_data["confirmed"]:
         draw_error = str(error)
 readings = round_data.get("spread_reading", {}).get("items", []) if round_data else []
 with st.sidebar:
-    st.subheader("模型设置")
-    config = (
-        st.text_input("API Key", type="password").strip(),
-        st.text_input("Base URL", value=DEFAULT_BASE_URL).strip(),
-        st.text_input("模型名", value="gpt-4o-mini").strip(),
-    )
+    config = show_model_settings()
     st.caption("问题、选中的牌面和对应的资料片段会发送给配置的模型服务商。你可以选择是否分享经历，让 Agent 带着它重读牌阵。")
     book, verify_online = show_book_settings(cards, positions, readings)
+    with st.expander("网页搜索设置"):
+        search_key = st.text_input("Brave Search API Key（选填）", type="password").strip()
+        st.caption("填入搜索 Key 后可在《对牌》内加载网页结果。搜索词只包含牌名、牌组和正逆位。")
     with st.expander("用了哪些函数"):
         st.markdown(
             "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
@@ -865,4 +985,4 @@ else:
         if len(cards) == 3:
             if not (round_data.get("spread_reading") or round_data["readings"]):
                 st.button("撤回最后一张", type="tertiary", on_click=undo_pick, args=(round_data,))
-            show_readings(round_data, cards, config, book, verify_online)
+            show_readings(round_data, cards, config, book, verify_online, search_key)
