@@ -1,0 +1,74 @@
+[class*="st-key-deck_grid_"] [data-testid="stHorizontalBlock"] {
+    display: grid;
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+    gap: 0.44rem;
+}
+[class*="st-key-deck_grid_"] [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0;
+    animation: deck-open 480ms cubic-bezier(.18, .76, .28, 1) both;
+    animation-delay: calc(var(--delay, 0) * 25ms);
+}
+[class*="st-key-deck_grid_"] [data-testid="stColumn"]:nth-child(2n) { --delay: 1; }
+[class*="st-key-deck_grid_"] [data-testid="stColumn"]:nth-child(3n) { --delay: 2; }
+[class*="st-key-deck_grid_"] [data-testid="stColumn"]:nth-child(7n) { --delay: 3; }
+[class*="st-key-deck_grid_"] [data-testid="stColumn"]:nth-child(9n) { --delay: 4; }
+
+[class*="st-key-deck_pick_"] button {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 825 / 1425;
+    padding: 0;
+    border: 1px solid #74695b;
+    border-radius: 0.25rem;
+    background: #e6dfd6 var(--duipai-card-back, none) center / cover no-repeat;
+    box-shadow: 0 1px 3px #34291e28;
+    transition: transform 140ms ease-out, box-shadow 140ms ease-out;
+}
+[class*="st-key-deck_pick_"][class*="_available"] button p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+[class*="st-key-deck_pick_"] button:disabled { opacity: 1; }
+[class*="st-key-deck_pick_"][class*="_selected"] button:disabled {
+    border-color: #74695b;
+    background-image: linear-gradient(#eee4d9d9, #eee4d9d9), var(--duipai-card-back, none);
+    box-shadow: none;
+}
+[class*="st-key-deck_pick_"][class*="_selected"] button p {
+    color: #34291e;
+    font-size: clamp(0.57rem, 1.22vw, 0.69rem);
+    font-weight: 650;
+    white-space: nowrap;
+}
+[class*="st-key-deck_pick_"] button:not(:disabled):hover {
+    background-image: var(--duipai-card-back, none);
+    transform: translateY(-4px);
+    box-shadow: 0 4px 10px #34291e4a;
+}
+[class*="st-key-deck_pick_"] button:focus-visible { outline: 2px solid #34291e; outline-offset: 2px; }
+[class*="st-key-revealed_"] img {
+    border-radius: 0.35rem;
+    box-shadow: 0 2px 9px #26163132;
+    animation: card-reveal 360ms ease-out both;
+}
+
+@keyframes deck-open {
+    from { opacity: 0; transform: translateY(18px) scale(.83) rotate(-5deg); }
+    to { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes card-reveal {
+    from { opacity: .15; transform: perspective(600px) rotateY(-80deg); }
+    to { opacity: 1; transform: perspective(600px) rotateY(0); }
+}
+@media (max-width: 600px) {
+    [class*="st-key-deck_grid_"] [data-testid="stHorizontalBlock"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+    [class*="st-key-deck_grid_"] [data-testid="stColumn"], [class*="st-key-revealed_"] img { animation: none; }
+    [class*="st-key-deck_pick_"] button { transition: none; }
+}
