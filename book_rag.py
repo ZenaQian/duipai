@@ -55,7 +55,7 @@ def _entries(text):
     return entries
 
 
-def load_pdf(path):
+def load_pdf(source, filename=None):
     try:
         from pypdf import PdfReader
         from pypdf.errors import PdfReadError
@@ -63,7 +63,7 @@ def load_pdf(path):
         raise ValueError("请先安装 pypdf，再重启《对牌》。") from None
 
     try:
-        reader = PdfReader(path)
+        reader = PdfReader(source)
         if reader.is_encrypted or len(reader.pages) != 353:
             raise ValueError("请选择 353 页的 Waite 1922 年再版 PDF。")
         pages = {}
@@ -95,7 +95,7 @@ def load_pdf(path):
                     "summary": paragraph.strip(),
                     "context": text,
                     "page": printed,
-                    "filename": Path(path).name,
+                    "filename": filename or Path(source).name,
                 }
                 for part, paragraph in enumerate(passages, 1)
                 if paragraph.strip()

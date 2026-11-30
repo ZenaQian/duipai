@@ -311,12 +311,67 @@ def get_card_meaning(card_id, orientation):
     }
 
 
-@st.cache_data(show_spinner=False)
-def local_book(path, modified, size):
+def read_book(source, filename=None):
     try:
-        return load_pdf(path), ""
+        return load_pdf(source, filename), ""
     except ValueError as error:
         return {}, str(error)
+
+
+@st.cache_data(show_spinner=False)
+def local_book(path, modified, size):
+    return read_book(path)
+
+
+def clear_uploaded_book():
+    st.session_state.pop("uploaded_book_index", None)
+
+
+def show_chunks(book):
+    with st.expander("查看切块"):
+        if not book:
+            st.caption("原书索引就绪后，这里会显示切出的段落。")
+            return
+        card_id = st.selectbox("牌名", list(CARDS), format_func=lambda card_id: CARDS[card_id]["name"])
+        orientation = st.radio("正逆位", ("正位", "逆位"), horizontal=True)
+        chunks = retrieve_passage(book, card_id, orientation)
+        st.caption(f"{CARDS[card_id]['name']} · {orientation} · 共 {len(chunks)} 段")
+        for number, chunk in enumerate(chunks, 1):
+            st.caption(f"第 {number} 段 · 原书第 {chunk['page']} 页")
+            prose(chunk["summary"])
+
+
+def show_book_settings():
+    st.subheader("本地牌义库")
+    uploaded = st.file_uploader("上传 Waite 原书 PDF", type=["pdf"], on_change=clear_uploaded_book)
+    book = {}
+    error = ""
+    if uploaded is not None:
+        filename = uploaded.name
+        if "uploaded_book_index" not in st.session_state:
+            with st.spinner("正在读取原书并切块……"):
+                st.session_state["uploaded_book_index"] = read_book(uploaded, filename)
+        book, error = st.session_state["uploaded_book_index"]
+    elif SOURCES.is_dir():
+        files = sorted(path for path in SOURCES.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
+        if files:
+            pdf = st.selectbox("本地原书", files, format_func=lambda path: path.name) if len(files) > 1 else files[0]
+            filename = pdf.name
+            metadata = pdf.stat()
+            book, error = local_book(str(pdf), metadata.st_mtime_ns, metadata.st_size)
+    if book:
+        st.caption(f"{filename} · 已索引 {sum(map(len, book.values()))} 段 · 原书第 283–287 页")
+    else:
+        if error:
+            st.warning(error)
+        st.caption("当前使用内置牌义摘要。")
+    show_chunks(book)
+    verify_online = st.checkbox(
+        "联网查出处",
+        disabled=not book,
+        help="在 Wikisource 核对原书引文。查询只访问原书页面。",
+    )
+    return book, verify_online
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -590,26 +645,7 @@ with st.sidebar:
         st.text_input("模型名", value="gpt-4o-mini").strip(),
     )
     st.caption("问题和选中的牌面会发送给配置的模型服务商。你可以选择是否把经历发给 Agent 对照。")
-    st.subheader("本地牌义库")
-    pdfs = sorted(path for path in SOURCES.iterdir() if path.is_file() and path.suffix.lower() == ".pdf") if SOURCES.is_dir() else []
-    book = {}
-    if pdfs:
-        pdf = st.selectbox("原书 PDF", pdfs, format_func=lambda path: path.name) if len(pdfs) > 1 else pdfs[0]
-        metadata = pdf.stat()
-        book, error = local_book(str(pdf), metadata.st_mtime_ns, metadata.st_size)
-        if book:
-            st.caption(f"{pdf.name} · 已索引 {sum(map(len, book.values()))} 段 · 原书第 283–287 页")
-        else:
-            st.caption(error)
-    else:
-        st.caption("把 Waite 的原书 PDF 放到 sources 文件夹即可建索引。")
-    if not book:
-        st.caption("当前使用内置牌义摘要。")
-    verify_online = st.checkbox(
-        "联网查出处",
-        disabled=not book,
-        help="在 Wikisource 核对原书引文。查询只访问原书页面。",
-    )
+    book, verify_online = show_book_settings()
     with st.expander("用了哪些函数"):
         st.markdown(
             "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
