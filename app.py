@@ -128,6 +128,44 @@ def show_model_settings():
     return api_key, base_url, chosen or custom_model
 
 
+def parse_model_reply(payload):
+    try:
+        choice = payload["choices"][0]
+        reason = choice.get("finish_reason") or choice.get("stop_reason") or payload.get("stop_reason")
+        content = choice["message"]["content"]
+    except (AttributeError, KeyError, TypeError, IndexError):
+        raise ValueError("模型服务商没有返回可读取的回复，可以用本轮内容重试。") from None
+
+    if reason in ("length", "max_tokens", "model_context_window_exceeded"):
+        raise ValueError("模型输出被截断了。你可以缩短输入或切换模型，再用本轮内容重试。")
+    if reason not in (None, "stop", "end_turn", "stop_sequence", "completed"):
+        raise ValueError("模型提前结束了回复，可以用本轮内容重试，或切换模型。")
+    if isinstance(content, list):
+        content = "".join(
+            part["text"] for part in content
+            if isinstance(part, dict) and part.get("type") in ("text", "output_text")
+            and isinstance(part.get("text"), str)
+        )
+    if not isinstance(content, str):
+        raise ValueError("模型没有返回文字回复，可以用本轮内容重试。")
+
+    content = content.strip().lstrip("\ufeff").strip()
+    try:
+        result = json.loads(content)
+    except ValueError:
+        fenced = re.search(r"\x60{3}(?:json)?[ \t]*\r?\n\s*(\{[\s\S]*?\})\s*\x60{3}", content, re.IGNORECASE)
+        if fenced:
+            try:
+                result = json.loads(fenced.group(1))
+            except ValueError:
+                result = None
+        else:
+            result = None
+    if not isinstance(result, dict):
+        raise ValueError("模型回复的格式无法读取。可以保留当前牌阵和经历重试，或切换模型。")
+    return result
+
+
 def ask_model(config, task, data):
     api_key, base_url, model = config
     response = requests.post(
@@ -148,15 +186,10 @@ def ask_model(config, task, data):
         raise ValueError("这个地址返回了跳转，请核对 Base URL。")
     response.raise_for_status()
     try:
-        choice = response.json()["choices"][0]
-        if choice["finish_reason"] != "stop":
-            raise ValueError
-        result = json.loads(choice["message"]["content"])
-        if not isinstance(result, dict):
-            raise ValueError
-        return result
-    except (KeyError, TypeError, IndexError, ValueError):
-        raise ValueError("模型没有返回完整结果，可以用本轮内容重试。") from None
+        payload = response.json()
+    except ValueError:
+        raise ValueError("模型服务商的回复无法读取，可以用本轮内容重试。") from None
+    return parse_model_reply(payload)
 
 
 def required_text(data, key):
