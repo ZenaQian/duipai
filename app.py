@@ -441,14 +441,13 @@ def generate_readings(round_data, positions, cards, config, book):
         '不要预设推断成立，给用户留下说对不上或想不起来的空间。不要把核对问题写进前两段。'
         '每个牌位从 sources 中选一条与 confirmed_question 最相关的资料，逐字照填该牌位的 orientation 和选中资料的 meaning_id。'
         '牌义只能来自选中的 text。context 是同方向的完整条目，仅用于理解代词与上下文。'
-        'meaning_excerpt 必须逐字摘录选中 text 中实际使用的连续短语，至少两个字符，英文保持原样。'
-        'image_sources 有资料时另选一段，用 symbol_id 和 symbol_excerpt 返回该段编号与逐字摘录。'
-        '优先选择 card_analysis 实际讲到的可见图案。image_sources 为空时这两个字段均留空。'
+        '引用原文由程序按编号从书库读取。'
+        'image_sources 有资料时另选一段，优先选 card_analysis 实际讲到的可见图案，用 symbol_id 返回该段编号。'
+        'image_sources 为空时 symbol_id 留空。'
         'quote 从 original 原文逐字摘录。association 说明你采用了资料中的哪一点，如何结合牌位和原话形成这条联想。'
         '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","card_analysis":"先讲牌面再结合方向和牌位",'
         '"interpretation":"一个可能的推断","verification_question":"针对这条推断的核对问题？",'
-        '"meaning_id":"给定牌义编号","meaning_excerpt":"用到的牌义短语",'
-        '"symbol_id":"图像段落编号","symbol_excerpt":"实际使用的图像短语",'
+        '"meaning_id":"给定牌义编号","symbol_id":"图像段落编号",'
         '"quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
         {"original": original, "confirmed_question": round_data["question"], "spread": [
             {
@@ -478,9 +477,6 @@ def generate_readings(round_data, positions, cards, config, book):
         meaning = next((source for source in group if source["id"] == meaning_id), None)
         if meaning is None:
             raise ValueError("模型引用的牌义与该牌位不一致，可以用已选的牌重试。")
-        meaning_excerpt = required_text(item, "meaning_excerpt")
-        if len(meaning_excerpt) < 2 or meaning_excerpt not in meaning["summary"]:
-            raise ValueError("模型引用的短语与本地牌义不一致，可以用已选的牌重试。")
         excerpt = item.get("quote")
         verification_question = required_text(item, "verification_question")
         if not verification_question.endswith(("？", "?")):
@@ -491,16 +487,15 @@ def generate_readings(round_data, positions, cards, config, book):
             "verification_question": verification_question,
             "association": required_text(item, "association"),
             "quote": excerpt if isinstance(excerpt, str) and excerpt.strip() and excerpt in original else original[:80],
-            "meaning_reference": dict(meaning, excerpt=meaning_excerpt),
+            "meaning_reference": meaning,
             "other_passages": [source["summary"] for source in group if source["id"] != meaning_id],
         }
         if images:
             symbol_id = required_text(item, "symbol_id")
             symbol = next((source for source in images if source["id"] == symbol_id), None)
-            symbol_excerpt = required_text(item, "symbol_excerpt")
-            if symbol is None or len(symbol_excerpt) < 2 or symbol_excerpt not in symbol["summary"]:
+            if symbol is None:
                 raise ValueError("模型引用的牌面象征与原文不一致，可以用已选的牌重试。")
-            reading["symbol_reference"] = dict(symbol, excerpt=symbol_excerpt)
+            reading["symbol_reference"] = symbol
         readings.append(reading)
     return readings
 
@@ -513,15 +508,18 @@ def show_basis(card, position, reading, online):
     st.markdown(f"[牌面插画]({artwork})")
     if symbol := reading.get("symbol_reference"):
         st.caption(f"牌面象征 · {passage_source(symbol)}")
-        prose(f"引用短语 · “{symbol['excerpt']}”")
+        if symbol.get("excerpt") and symbol["excerpt"] != symbol["summary"]:
+            prose(f"引用短语 · “{symbol['excerpt']}”")
         prose(symbol["summary"])
     meaning = reading.get("meaning_reference")
     if meaning and "page" in meaning:
         st.caption(f"{card['orientation']}牌义 · A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3 · 原书第 {meaning['page']} 页")
-        prose(f"引用短语 · “{meaning['excerpt']}”")
+        excerpt = meaning.get("excerpt") or meaning["summary"]
+        if excerpt != meaning["summary"]:
+            prose(f"引用短语 · “{excerpt}”")
         prose(meaning["summary"])
         if online is not None:
-            if online_matches(online, card["id"], card["orientation"], meaning["excerpt"]):
+            if online_matches(online, card["id"], card["orientation"], excerpt):
                 reference = ONLINE_SECTION.split("#")[0] + "#" + meaning["page"].split("–")[0]
                 st.markdown(f"[已联网核对 · 查看在线原文]({reference})")
             elif online:
@@ -533,7 +531,8 @@ def show_basis(card, position, reading, online):
     elif meaning:
         st.caption(f"传统牌义节选 · {card['orientation']} · 中文摘要")
         prose(meaning["summary"])
-        st.caption(f"本条解读采用 · {meaning['excerpt']}")
+        if meaning.get("excerpt") and meaning["excerpt"] != meaning["summary"]:
+            st.caption(f"本条解读采用 · {meaning['excerpt']}")
         reference = f"{WAITE_SOURCE}#:~:text={quote(WAITE_SECTION)}"
         st.markdown(f"[A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3]({reference})")
         st.caption(f"原书条目 · {meaning['entry']}")
