@@ -1017,7 +1017,11 @@ if card_back.is_file():
     encoded_back = base64.b64encode(card_back.read_bytes()).decode("ascii")
     deck_styles = f':root {{ --duipai-card-back: url("data:image/jpeg;base64,{encoded_back}"); }}\n' + deck_styles
 st.html(f"<style>{deck_styles}</style>")
-st.title("🔮 塔罗解读助手")
+st.html(
+    '<style>h1.assistant-title { font-size: clamp(1.65rem, 4.4vw, 2.45rem) !important; '
+    'letter-spacing: 0.025em; margin: 0; padding-bottom: 0.55rem; }</style>'
+    '<h1 class="assistant-title">🔮 塔罗解读助手</h1>'
+)
 st.html('<p class="tagline">看牌面解读，也可以带着自己的经历再读一次。</p>')
 
 round_data = st.session_state.get("three_card_round")

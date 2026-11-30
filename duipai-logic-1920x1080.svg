@@ -5,15 +5,15 @@
 <radialGradient id="orb" cx="36%" cy="28%" r="74%"><stop offset="0%" stop-color="#efdaff"/><stop offset="59%" stop-color="#a275cd"/><stop offset="100%" stop-color="#5b347e"/></radialGradient>
 <style>
 text{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#292039}
-.title{font-size:66px;font-weight:750}.subtitle{font-size:25px;fill:#544961}
+.title{font-size:52px;font-weight:750}.subtitle{font-size:25px;fill:#544961}
 .section{font-size:28px;font-weight:700;fill:#59416f}.heading{font-size:24px;font-weight:700}
 .body,.method{font-size:20px;fill:#544961}.branch{font-size:18px;fill:#59416f}
 .plain,.violet,.green{stroke:#c6b7cf;stroke-width:1.5}.plain{fill:#fffdf6}.violet{fill:#eee6f4}.green{fill:#e8eee1}
 .arrow{fill:none;stroke:#635075;stroke-width:2;stroke-linejoin:round}.loop{stroke-dasharray:6 6}
 </style></defs>
 <rect width="1920" height="1080" fill="#f6f3eb"/>
-<g aria-hidden="true"><path d="M83 97H121L132 112Q103 125 74 112Z" fill="#59416f"/><circle cx="103" cy="77" r="30" fill="url(#orb)" stroke="#674385" stroke-width="2"/><path d="M97 55L100 63L108 66L100 69L97 77L94 69L86 66L94 63Z" fill="#fff8ff"/><circle cx="116" cy="80" r="3" fill="#fff8ff"/></g>
-<text x="150" y="101" class="title">塔罗解读助手</text><text x="151" y="140" class="subtitle">看牌面解读，也可以带着自己的经历再读一次。</text>
+<g aria-hidden="true" transform="translate(18 13) scale(.78)"><path d="M83 97H121L132 112Q103 125 74 112Z" fill="#59416f"/><circle cx="103" cy="77" r="30" fill="url(#orb)" stroke="#674385" stroke-width="2"/><path d="M97 55L100 63L108 66L100 69L97 77L94 69L86 66L94 63Z" fill="#fff8ff"/><circle cx="116" cy="80" r="3" fill="#fff8ff"/></g>
+<text x="137" y="97" class="title">塔罗解读助手</text><text x="137" y="133" class="subtitle">看牌面解读，也可以带着自己的经历再读一次。</text>
 <path d="M65 162H1855M65 994H1855" stroke="#cbbfd0" stroke-width="1.5"/>
 <text x="65" y="197" class="section">为什么做</text><text x="600" y="197" class="section">怎么体验</text>
 <path d="M303 353V383" class="arrow" marker-end="url(#head)"/>
