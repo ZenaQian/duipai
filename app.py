@@ -8,8 +8,11 @@ from urllib.parse import quote, urlsplit
 import requests
 import streamlit as st
 
+from book_rag import ONLINE_SECTION, fetch_online_entries, load_pdf, online_matches, retrieve_passage
+
 
 ASSETS = Path(__file__).with_name("duipai_assets")
+SOURCES = Path(__file__).with_name("sources")
 WAITE_SOURCE = "https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot/Part_3"
 WAITE_SECTION = "THE GREATER ARCANA AND THEIR DIVINATORY MEANINGS"
 WAITE_ENTRY_NAMES = {8: "Fortitude", 20: "The Last Judgment"}
@@ -308,17 +311,38 @@ def get_card_meaning(card_id, orientation):
     }
 
 
-def generate_readings(round_data, positions, cards, config):
+@st.cache_data(show_spinner=False)
+def local_book(path, modified, size):
+    try:
+        return load_pdf(path), ""
+    except ValueError as error:
+        return {}, str(error)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def online_book():
+    try:
+        return fetch_online_entries()
+    except (requests.RequestException, ValueError):
+        return {}
+
+
+def generate_readings(round_data, positions, cards, config, book):
     original = round_data["original"]
-    meanings = [get_card_meaning(card["id"], card["orientation"]) for card in cards]
+    candidates = [
+        retrieve_passage(book, card["id"], card["orientation"])
+        or [get_card_meaning(card["id"], card["orientation"])]
+        for card in cards
+    ]
     result = ask_model(
         config,
         '按照给定的三张牌和顺序解读，每个牌位写一条可核对的联想。每条写一个可能的具体言行或迹象。'
-        '逐字照填每个牌位的 orientation 和 meaning_id。'
-        '牌义只能来自该牌位的 meaning_summary，不得凭记忆补充。meaning_excerpt 是摘要中实际用到的连续短语，逐字摘录，至少两个字。'
-        '把书中的传统说法与对用户问题的联想区分开。'
+        '每个牌位从 sources 中选一条与 confirmed_question 最相关的资料，逐字照填该牌位的 orientation 和选中资料的 meaning_id。'
+        '牌义只能来自选中的 text。context 是同方向的完整条目，仅用于理解代词与上下文。'
+        'meaning_excerpt 必须逐字摘录选中 text 中实际使用的连续短语，至少两个字符，英文保持原样。'
+        '用中文解释它和用户的问题如何关联。'
         'focus 是从同一条 interpretation 逐字截取、方便追问具体经历的短语，2 至 24 字。'
-        'quote 从 original 原文逐字摘录。association 说明你采用了摘要中的哪一点，如何结合牌位和原话形成这条联想。'
+        'quote 从 original 原文逐字摘录。association 说明你采用了资料中的哪一点，如何结合牌位和原话形成这条联想。'
         '返回 {"items":[{"position":"给定牌位","orientation":"给定正逆位","interpretation":"两句以内的解读",'
         '"meaning_id":"给定牌义编号","meaning_excerpt":"用到的牌义短语",'
         '"focus":"解读内的短语","quote":"原话片段","association":"联想过程"}]}，items 必须恰好三条。',
@@ -328,22 +352,26 @@ def generate_readings(round_data, positions, cards, config):
                 "card": card["name"],
                 "orientation": card["orientation"],
                 "detail": card["detail"],
-                "meaning_id": meaning["id"],
-                "meaning_summary": meaning["summary"],
+                "sources": [
+                    {"meaning_id": source["id"], "text": source["summary"], "context": source.get("context", "")}
+                    for source in group
+                ],
             }
-            for position, card, meaning in zip(positions, cards, meanings)
+            for position, card, group in zip(positions, cards, candidates)
         ]},
     )
     items = result.get("items")
     if not isinstance(items, list) or len(items) != 3:
         raise ValueError("这一轮需要三条解读，可以用已选的牌重试。")
     readings = []
-    for position, card, meaning, item in zip(positions, cards, meanings, items):
+    for position, card, group, item in zip(positions, cards, candidates, items):
         if required_text(item, "position") != position:
             raise ValueError("模型返回的牌位顺序不一致，可以用已选的牌重试。")
         if required_text(item, "orientation") != card["orientation"]:
             raise ValueError("模型返回的正逆位与抽牌结果不一致，可以用已选的牌重试。")
-        if required_text(item, "meaning_id") != meaning["id"]:
+        meaning_id = required_text(item, "meaning_id")
+        meaning = next((source for source in group if source["id"] == meaning_id), None)
+        if meaning is None:
             raise ValueError("模型引用的牌义与该牌位不一致，可以用已选的牌重试。")
         meaning_excerpt = required_text(item, "meaning_excerpt")
         if len(meaning_excerpt) < 2 or meaning_excerpt not in meaning["summary"]:
@@ -357,18 +385,34 @@ def generate_readings(round_data, positions, cards, config):
             "association": required_text(item, "association"),
             "quote": excerpt if isinstance(excerpt, str) and excerpt.strip() and excerpt in original else original[:80],
             "meaning_reference": dict(meaning, excerpt=meaning_excerpt),
+            "other_passages": [source["summary"] for source in group if source["id"] != meaning_id],
         })
     return readings
 
 
-def show_basis(card, position, reading):
+def show_basis(card, position, reading, online):
     st.caption("牌面细节")
     prose(card["detail"])
     filename = card.get("source_file") or f"RWS Tarot 1910 - {card['id']:02} {card['english']}.png".replace(" ", "_")
     artwork = "https://commons.wikimedia.org/wiki/File:" + quote(filename)
     st.markdown(f"[牌面插画]({artwork})")
     meaning = reading.get("meaning_reference")
-    if meaning:
+    if meaning and "page" in meaning:
+        st.caption(f"本轮选中的原书段落 · {card['orientation']}")
+        prose(meaning["summary"])
+        st.caption(f"本条解读采用 · {meaning['excerpt']}")
+        st.caption(f"A. E. Waite，《The Pictorial Key to the Tarot》第三部分 §3 · 原书第 {meaning['page']} 页")
+        if online is not None:
+            if online_matches(online, card["id"], card["orientation"], meaning["excerpt"]):
+                reference = ONLINE_SECTION.split("#")[0] + "#" + meaning["page"].split("–")[0]
+                st.markdown(f"[已联网核对 · 查看在线原文]({reference})")
+            elif online:
+                st.caption("在线版暂未匹配到引用短语。")
+        if other_passages := reading.get("other_passages"):
+            with st.popover(f"查看其余 {len(other_passages)} 段候选"):
+                for passage in other_passages:
+                    prose(passage)
+    elif meaning:
         st.caption(f"传统牌义节选 · {card['orientation']} · 中文摘要")
         prose(meaning["summary"])
         st.caption(f"本条解读采用 · {meaning['excerpt']}")
@@ -486,7 +530,7 @@ def show_review(round_data, review, readings, config):
         show_recap(interpretation, entry)
 
 
-def show_readings(round_data, cards, config):
+def show_readings(round_data, cards, config, book, verify_online):
     positions = SPREADS[round_data["spread"]]
     st.subheader("三条解读")
     cached = round_data["readings"]
@@ -497,13 +541,18 @@ def show_readings(round_data, cards, config):
         elif st.button("生成三条解读", type="primary"):
             try:
                 with st.spinner("正在按三个牌位解读……"):
-                    cached["model"] = generate_readings(round_data, positions, cards, config)
+                    cached["model"] = generate_readings(round_data, positions, cards, config, book)
             except (requests.RequestException, ValueError) as error:
                 show_error(error)
             else:
                 st.rerun()
         return
     review = round_data["reviews"].setdefault("model", {})
+    online = None
+    if verify_online and any("page" in reading.get("meaning_reference", {}) for reading in readings):
+        online = online_book()
+        if not online:
+            st.caption("暂时打不开 Wikisource。本轮仍可查看本地原书段落。")
     st.caption("有哪一句想用自己的经历核对？")
     for index, (card, position, reading) in enumerate(zip(cards, positions, readings)):
         with st.container(key=f"reading_model_{round_data['serial']}_{index}"):
@@ -514,7 +563,7 @@ def show_readings(round_data, cards, config):
             with agent_says():
                 prose(reading["interpretation"])
             with st.expander("查看这条解读的依据"):
-                show_basis(card, position, reading)
+                show_basis(card, position, reading, online)
             if st.button("想核对这句", key=f"match_model_{round_data['serial']}_{index}", help=f"核对「{position}」的解读"):
                 review.update(selected=index, skipped=False)
     if st.button("没有想核对的句子", type="tertiary"):
@@ -541,19 +590,46 @@ with st.sidebar:
         st.text_input("模型名", value="gpt-4o-mini").strip(),
     )
     st.caption("问题和选中的牌面会发送给配置的模型服务商。你可以选择是否把经历发给 Agent 对照。")
+    st.subheader("本地牌义库")
+    pdfs = sorted(path for path in SOURCES.iterdir() if path.is_file() and path.suffix.lower() == ".pdf") if SOURCES.is_dir() else []
+    book = {}
+    if pdfs:
+        pdf = st.selectbox("原书 PDF", pdfs, format_func=lambda path: path.name) if len(pdfs) > 1 else pdfs[0]
+        metadata = pdf.stat()
+        book, error = local_book(str(pdf), metadata.st_mtime_ns, metadata.st_size)
+        if book:
+            st.caption(f"{pdf.name} · 已索引 {sum(map(len, book.values()))} 段 · 原书第 283–287 页")
+        else:
+            st.caption(error)
+    else:
+        st.caption("把 Waite 的原书 PDF 放到 sources 文件夹即可建索引。")
+    if not book:
+        st.caption("当前使用内置牌义摘要。")
+    verify_online = st.checkbox(
+        "联网查出处",
+        disabled=not book,
+        help="在 Wikisource 核对原书引文。查询只访问原书页面。",
+    )
     with st.expander("用了哪些函数"):
         st.markdown(
             "- `random.sample()` 洗匀 22 张牌，每张只放入一次。\n"
             "- `random.getrandbits(1)` 洗牌时为每张牌独立定正逆位，各一半机会。\n"
             "- `choose_slot()` 按你的点击顺序选牌，最多三张，不重复。\n"
             "- `drawn_cards()` 核对牌数、重复和选牌位置。\n"
-            "- `get_card_meaning()` 按牌和正逆位查本地资料，带回对应出处。\n"
+            "- `retrieve_passage()` 按牌和正逆位从本地书里找候选，由模型结合问题选段。\n"
             "- `generate_readings()` 生成三条解读，并核对牌位、正逆位及引用的牌义。\n"
             "- `ask_model()` 把已抽到的牌和对应牌义交给模型，生成措辞和联想。"
         )
         readings = round_data["readings"].get("model", []) if round_data else []
         source_count = sum("meaning_reference" in reading for reading in readings)
-        if source_count:
+        retrieved = sum(
+            1 + len(reading["other_passages"])
+            for reading in readings
+            if "page" in reading.get("meaning_reference", {})
+        )
+        if retrieved:
+            st.caption(f"本轮检索 {retrieved} 段原书资料")
+        elif source_count:
             st.caption(f"本轮已引用 {source_count} 条本地牌义")
     if round_data is not None and st.button("开始新一轮"):
         del st.session_state["three_card_round"]
@@ -589,4 +665,4 @@ else:
         if len(cards) == 3:
             if not round_data["readings"].get("model"):
                 st.button("撤回最后一张", type="tertiary", on_click=undo_pick, args=(round_data,))
-            show_readings(round_data, cards, config)
+            show_readings(round_data, cards, config, book, verify_online)
