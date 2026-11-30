@@ -541,26 +541,72 @@ def show_basis(card, position, reading, online):
     prose(reading["association"])
 
 
-def revisit_spread(config, original, question, reading, experience):
+def recall_prompt(config, question, experience, previous_prompts):
     result = ask_model(
         config,
-        '用户读完牌阵后分享了自己的情况。直接回应这个人目前遇到的问题，用简短自然的第二人称。'
-        'in_context 用一到两句，以用户报告的一个具体细节或感受为起点，说清原先宽泛的整组读法怎样因这个细节变得具体，'
-        '或哪里该修正。区分用户说了什么、牌阵提供了什么视角、什么仍不确定。不要逐张重述牌义，也不要猜测他人的动机。'
-        'small_step 给一个贴合该情况、用户自己可以选择尝试、风险低的小动作。用一到两句写明何时怎样做，'
-        '合适时给一句可以直接说的话。即使描述很短，也先根据已有信息给一个可选动作，明确适用场景，不补造事件。'
-        'follow_up 只有缺少会改变建议的关键细节时才写一个可选的具体问题，否则返回空字符串。不要把澄清当作提供帮助的前提。'
-        '返回 {"in_context":"读回用户的情况","small_step":"具体小动作","follow_up":"可选追问或空字符串"}。',
-        {"original_question": original, "confirmed_question": question, "spread_reading": reading, "experience": experience},
+        '帮用户回忆一个与问题有关的真实场景。根据用户已经写下的话，'
+        '只问一个短问题，聚焦一个还没提到的线索，例如当时在做什么、谁说了一句话，或事情怎么接下去。'
+        '描述为空时，邀请用户从最近一次类似场景想起。不要重复 previous_prompts，不要暗示某件事已经发生，'
+        '也不要提示用户去寻找能证明牌阵的经历。返回 {"prompt":"一个自然的中文问题？"}。',
+        {"question": question, "experience": experience, "previous_prompts": previous_prompts},
+    )
+    prompt = result.get("prompt")
+    if isinstance(prompt, str):
+        prompt = prompt.strip()
+        if prompt not in previous_prompts and prompt.endswith(("？", "?")) and len(prompt) <= 100:
+            return prompt
+    return next(question for question in (
+        "如果只挑当时的一句话或一个动作，你最先想起什么？",
+        "你还记得事情是从哪一步开始的吗？",
+        "当时你做了什么，接下来发生了什么？",
+    ) if question not in previous_prompts)
+
+
+def revisit_spread(config, round_data, reading, cards, experience):
+    positions = SPREADS[round_data["spread"]]
+    spread = [
+        {
+            "position": position,
+            "card": card["name"],
+            "orientation": card["orientation"],
+            "visible_detail": card["detail"],
+            "original_analysis": item["card_analysis"],
+            "meaning_reference": item["meaning_reference"]["summary"],
+            "symbol_reference": item.get("symbol_reference", {}).get("summary", ""),
+        }
+        for position, card, item in zip(positions, cards, reading["items"])
+    ]
+    result = ask_model(
+        config,
+        '用户回忆完后，带着这次经历重读同一组三张牌。用简短自然的第二人称。'
+        'card_connections 用 spread 里三个 position 的原文作键。每张用一到两句，从给定资料里选一个可见的牌面细节，'
+        '结合牌位和正逆位，说它和用户亲口说出的哪处细节能形成联想。说明什么仍只是联想。'
+        '找不到直接对应时，明确说目前没看到对应；不把画面上的象征写成已发生的事，也不猜测别人的动机。'
+        '三张牌共同解释一个处境，避免把同一句经历硬套到每张牌。'
+        'in_context 用一两句把三张连起来，说这次经历让原读法的什么地方变得更具体、或需要修正。'
+        'small_step 给一个贴合情况、由用户选择尝试的低风险小动作，写明何时怎样做。'
+        'follow_up 只有缺少会改变建议的关键细节时才写一个可选问题，否则返回空字符串。'
+        '返回 {"card_connections":{"第一个牌位原文":"短段落","第二个牌位原文":"短段落","第三个牌位原文":"短段落"},'
+        '"in_context":"整组读法的变化","small_step":"一小步","follow_up":"可选问题或空字符串"}。',
+        {
+            "original_question": round_data["original"],
+            "confirmed_question": round_data["question"],
+            "spread_reading": reading["summary"],
+            "spread": spread,
+            "experience": experience,
+        },
     )
     revisit = {key: required_text(result, key) for key in ("in_context", "small_step")}
+    revisit["card_connections"] = {
+        position: required_text(result.get("card_connections"), position) for position in positions
+    }
     follow_up = result.get("follow_up")
     if isinstance(follow_up, str) and follow_up.strip().endswith(("？", "?")):
         revisit["follow_up"] = follow_up.strip()
     return revisit
 
 
-def show_spread_reflection(round_data, reading, config):
+def show_spread_reflection(round_data, reading, cards, config):
     reflection = reading.setdefault("reflection", {})
     stage = reflection.get("stage")
     if stage in (None, "skipped"):
@@ -573,31 +619,48 @@ def show_spread_reflection(round_data, reading, config):
 
     if stage == "sharing":
         st.subheader("聊聊你想到的事")
-        with st.form(f"spread_experience_{round_data['serial']}"):
-            prompt = reflection.get("revisit", {}).get("follow_up") or reading["question"]
+        prompts = reflection.setdefault("recall_prompts", [])
+        original_prompt = reflection.get("revisit", {}).get("follow_up") or reading["question"]
+        prompt = prompts[-1] if prompts else original_prompt
+        serial = round_data["serial"]
+        with st.form(f"spread_experience_{serial}"):
             experience = st.text_area(
                 prompt,
-                value=reflection.get("experience", ""),
+                value=reflection.get("draft", reflection.get("experience", "")),
                 max_chars=900,
+                key=f"spread_experience_text_{serial}",
                 help="可以在原来的描述后补充一两句。",
             )
-            st.caption("点下方按钮后，这段经历会发送给模型服务商。")
-            if st.form_submit_button("带着这件事再读一次", type="primary", disabled=not all(config)):
+            st.caption("提交重读或请求回忆提示时，已填写的文字会发给模型服务商。")
+            submit = st.form_submit_button("带着这件事再读一次", type="primary", disabled=not all(config))
+            guide = len(prompts) < 2 and st.form_submit_button("帮我回忆一下", disabled=not all(config))
+            if submit:
                 experience = experience.strip()
                 if not experience:
                     st.warning("可以写下你想到的一件事，也可以先看到这里。")
                 else:
-                    reflection["experience"] = experience
+                    reflection["draft"] = experience
                     try:
                         with st.spinner("正在带着这件事重读牌阵……"):
-                            reflection["revisit"] = revisit_spread(
-                                config, round_data["original"], round_data["question"], reading["summary"], experience
-                            )
+                            revisit = revisit_spread(config, round_data, reading, cards, experience)
                     except (requests.RequestException, ValueError) as error:
                         show_error(error)
                     else:
-                        reflection["stage"] = "complete"
+                        reflection.update(experience=experience, revisit=revisit, stage="complete")
+                        reflection.pop("draft", None)
+                        prompts.clear()
                         st.rerun()
+            if guide:
+                reflection["draft"] = experience
+                try:
+                    with st.spinner("想一个能帮你回忆的问题……"):
+                        prompts.append(recall_prompt(
+                            config, round_data["question"], experience.strip(), [original_prompt, *prompts]
+                        ))
+                except (requests.RequestException, ValueError) as error:
+                    show_error(error)
+                else:
+                    st.rerun()
         if not all(config):
             st.caption("填好左侧的模型设置后，就可以带着这件事再读一次。")
         st.button("暂时想不到，先看到这里", type="tertiary", on_click=reflection.update, args=({"stage": "skipped"},))
@@ -605,15 +668,21 @@ def show_spread_reflection(round_data, reading, config):
 
     st.subheader("回看这次解读")
     revisit = reflection["revisit"]
+    if connections := revisit.get("card_connections"):
+        for position, card in zip(SPREADS[round_data["spread"]], cards):
+            st.markdown(f"**{position} · {card['name']} · {card['orientation']}**")
+            prose(connections[position])
     with st.container(key="recap_box"):
         with agent_says():
+            if connections:
+                st.markdown("**三张牌连起来看**")
             prose(revisit.get("in_context") or revisit["new_detail"])
             if step := revisit.get("small_step"):
                 st.markdown("**可以试的一小步**")
                 prose(step)
     if follow_up := revisit.get("follow_up"):
         st.caption(follow_up)
-    label = "补充这件事" if "small_step" in revisit else "重新回看这件事"
+    label = "补充这件事" if connections else "重新回看这件事"
     st.button(label, on_click=reflection.update, args=({"stage": "sharing"},))
     with st.expander("最初的读法和你讲的事"):
         st.caption("最初的牌阵读法")
@@ -639,8 +708,13 @@ def show_earlier_readings(round_data, positions):
             if reflection.get("experience"):
                 st.caption("你讲的那件事")
                 prose(reflection["experience"])
-            for detail in reflection.get("revisit", {}).values():
-                prose(detail)
+            for key, detail in reflection.get("revisit", {}).items():
+                if key == "card_connections":
+                    for position, connection in detail.items():
+                        st.caption(position)
+                        prose(connection)
+                else:
+                    prose(detail)
         for mode in ("illustrated", "book", "model"):
             entries = round_data["reviews"].get(mode, {}).get("entries", {})
             for index, (position, item) in enumerate(zip(positions, legacy.get(mode, []))):
@@ -702,7 +776,7 @@ def show_readings(round_data, cards, config, book, verify_online):
     st.subheader("三张牌连起来")
     with agent_says():
         prose(reading["summary"])
-    show_spread_reflection(round_data, reading, config)
+    show_spread_reflection(round_data, reading, cards, config)
     show_earlier_readings(round_data, positions)
 
 
