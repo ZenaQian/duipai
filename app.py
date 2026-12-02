@@ -11,6 +11,8 @@ from urllib.parse import quote, urlencode, urlsplit
 import requests
 import streamlit as st
 
+from dual_reading import show_dual_reading
+
 try:
     from book_rag import ONLINE_SECTION, SYMBOLS, fetch_online_entries, load_pdf, merge_indexes, online_matches, retrieve_passage
 except ImportError:
@@ -1006,6 +1008,7 @@ def show_readings(round_data, cards, config, book, verify_online, search_key):
     st.subheader("三张牌连起来")
     with agent_says():
         prose(reading["summary"])
+    show_dual_reading(round_data, reading["summary"], config, ask_model=ask_model, show_error=show_error, prose=prose)
     show_spread_reflection(round_data, reading, cards, config)
     show_earlier_readings(round_data, positions)
 
