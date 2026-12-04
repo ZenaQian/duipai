@@ -56,6 +56,7 @@
     box-shadow: 0 2px 9px #26163132;
     animation: card-reveal 360ms ease-out both;
 }
+[class*="st-key-revealed_"][class*="_reversed"] img { rotate: 180deg; }
 
 @keyframes deck-open {
     from { opacity: 0; transform: translateY(18px) scale(.83) rotate(-5deg); }
