@@ -21,5 +21,15 @@ class SubmissionSmokeTest(unittest.TestCase):
         for card in cards:
             self.assertTrue((ROOT / 'duipai_assets/cards' / f"{card['id']:02d}.webp").is_file())
 
+class BookSourceTest(unittest.TestCase):
+    def test_bundled_book_covers_all_major_arcana(self):
+        from book_rag import load_pdf, retrieve_passage
+        index = load_pdf(ROOT / 'sources/The_Pictorial_Key_to_the_Tarot.pdf')
+        for card_id in range(22):
+            for orientation in ('正位', '逆位'):
+                passages = retrieve_passage(index, card_id, orientation)
+                self.assertTrue(passages, (card_id, orientation))
+                self.assertTrue(all(p['summary'].strip() and p.get('page') for p in passages))
+
 if __name__ == '__main__':
     unittest.main()

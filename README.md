@@ -72,7 +72,7 @@ py -3.12 -m venv .venv
 ## 3. 配置与体验
 
 1. 打开网页左侧 **设置 → 模型设置**，填写自己的 **API Key、Base URL、模型名**。使用 OpenAI 兼容的 Chat Completions 接口；Base URL 和模型名须与提供 Key 的服务商一致。默认值只是界面预填值。
-2. 选择 **本地书库**：将 Waite 牌义书 PDF 放入 `sources/`，或在 **牌义书库** 上传可提取文字的 PDF。生成解读仍需模型 API。
+2. 选择 **本地书库**：程序自动读取随仓库提供的 Waite 牌义书 PDF；也可在 **牌义书库** 上传其他可提取文字的 PDF。生成解读仍需模型 API。
 3. 选择 **联网搜索**：另在 **联网搜索服务** 中填写 Tavily API Key。仅用本地书库时不需要 Tavily。
 4. 输入具体问题，按页面步骤确认牌阵、选牌、读牌、交流经历，最后选择是否保存提示。
 
@@ -92,7 +92,7 @@ py -3.12 -m venv .venv
 | `book_rag.py` | PDF 解析、切块、牌义和象征检索 |
 | `reminders.py` | 提示的编辑、保存与回看 |
 | `duipai_assets/` | 22 张牌面、内置牌义摘要、头像与样式 |
-| `sources/` | 本地牌义书目录与资料说明 |
+| `sources/` | 随项目提供的牌义书 PDF 与资料说明 |
 | `guides/` | 使用指南与实现说明 |
 | `docs/DEPLOYMENT.md` | 运行排查与可选在线部署 |
 | `requirements.txt` | Python 依赖 |
@@ -101,7 +101,7 @@ py -3.12 -m venv .venv
 
 ## 6. 资料与数据说明
 
-- 牌义参考：A. E. Waite，*The Pictorial Key to the Tarot*（1910）。[Wikisource 原文](https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot)。
+- 牌义参考：A. E. Waite，*The Pictorial Key to the Tarot*（1910）。[本地 PDF](sources/The_Pictorial_Key_to_the_Tarot.pdf) · [Wikisource 原文](https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot)。
 - 牌面素材：Roses & Lilies 大阿卡纳 22 张，沿用课程原型中的资源。
 - 课程示例参考：[PearlLHF/LLMtools](https://github.com/PearlLHF/LLMtools)。
 - API Key 在网页运行时输入，不随项目分发。问题、相关资料和提交的经历会发送给所选模型服务商；联网检索词会发送给 Tavily。
