@@ -5,6 +5,7 @@
 | 现象 | 处理 |
 | --- | --- |
 | `python: command not found` | 首次创建环境使用 `python3 -m venv .venv`；然后执行 `source .venv/bin/activate` |
+| `HTTP2 framing layer`、克隆超时或连接中断 | 使用 README 的 Code → Download ZIP 方式；或按可选 Git 命令切换 HTTP/1.1 并浅克隆 |
 | 找不到 `requirements.txt` 或 `app.py` | 尚未进入项目根目录；在终端输入 `cd `，拖入解压后的文件夹并回车 |
 | `No module named streamlit` | 在项目目录激活 `.venv`，执行 `python -m pip install -r requirements.txt` |
 | Python 版本过旧或安装依赖失败 | 用 Python 3.12 创建环境；如果旧 `.venv` 已存在，先重命名保留，再用 `python3.12 -m venv .venv` 创建新环境 |
@@ -14,11 +15,13 @@
 | 无法读取本地书库 | 检查 `sources/The_Pictorial_Key_to_the_Tarot.pdf` 是否下载完整；也可在设置里重新上传 PDF |
 | 联网模式无法搜索 | 在“联网搜索服务”填写 Tavily Key；本地书库模式无需此 Key |
 
+克隆失败后不要继续执行进入目录、安装与启动命令。README 的 macOS 命令使用 `&&` 串联，并先检查项目文件，避免在错误目录创建虚拟环境。若之前已在用户主目录误建环境，先用 `deactivate` 退出，再进入正确的项目目录。
+
 ## 提交与本地查看
 
 提交仓库链接：<https://github.com/ZenaQian/duipai>。
 
-老师可按 README 克隆或下载 ZIP 后本地运行。GitHub 展示代码和文档；交互页面由 Streamlit 启动。本机的 `localhost` 地址只供本机访问。
+老师可优先按 README 下载 ZIP 后本地运行；也提供 Git 克隆方式。GitHub 展示代码和文档；交互页面由 Streamlit 启动。本机的 `localhost` 地址只供本机访问。
 
 ## 可选：Streamlit Community Cloud
 
