@@ -103,7 +103,6 @@ py -3.12 -m venv .venv
 | `docs/DEPLOYMENT.md` | 运行排查与可选在线部署 |
 | `requirements.txt` | Python 依赖 |
 | `.streamlit/config.toml` | 页面主题配置 |
-| `tests/` | 首页、提示页与牌面资源的基础检查 |
 
 ## 6. 资料与数据说明
 
