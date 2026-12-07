@@ -1,29 +1,27 @@
-# 在线体验与提交
+# 运行排查与可选在线部署
 
-## GitHub 和运行网址的区别
+## macOS 运行排查
 
-- 提交代码链接：https://github.com/ZenaQian/duipai
-- GitHub README 可展示介绍、图片、流程和代码，不能直接执行 Streamlit。
-- 实际交互网址需要托管 Python 服务。GitHub Pages 是静态页面服务，不能直接运行这个 Agent。
-- 当前还没有已验证的在线运行地址，不要把本机 `localhost` 地址当作老师可访问的网址。
+| 现象 | 处理 |
+| --- | --- |
+| `python: command not found` | 首次创建环境使用 `python3 -m venv .venv`；然后执行 `source .venv/bin/activate` |
+| 找不到 `requirements.txt` 或 `app.py` | 尚未进入项目根目录；在终端输入 `cd `，拖入解压后的文件夹并回车 |
+| `No module named streamlit` | 在项目目录激活 `.venv`，执行 `python -m pip install -r requirements.txt` |
+| Python 版本过旧或安装依赖失败 | 用 Python 3.12 创建环境；如果旧 `.venv` 已存在，先重命名保留，再用 `python3.12 -m venv .venv` 创建新环境 |
+| 浏览器没有自动打开 | 手动访问终端显示的 Local URL，通常为 `http://localhost:8501` |
+| 8501 端口被占用 | 执行 `python -m streamlit run app.py --server.port 8502`，打开新显示的地址 |
+| 模型 401 / 403 / 404 | 检查 Key、Base URL、模型名、余额和模型权限是否与服务商一致 |
+| 无法读取本地书库 | 检查 `sources/The_Pictorial_Key_to_the_Tarot.pdf` 是否下载完整；也可在设置里重新上传 PDF |
+| 联网模式无法搜索 | 在“联网搜索服务”填写 Tavily Key；本地书库模式无需此 Key |
 
-## Streamlit Community Cloud 部署
+## 提交与本地查看
 
-1. 打开 https://share.streamlit.io/ ，使用仓库所有者的 GitHub 账户登录。
-2. 点击 **Create app**，选择已有 GitHub 项目。
-3. 填入 Repository：`ZenaQian/duipai`；Branch：`main`；Main file path：`app.py`。
-4. Python 版本选择 **3.12**，点击部署，等待安装依赖并启动。
-5. 成功后复制平台实际生成的 `https://….streamlit.app` 地址，打开验证，再添加到仓库 README 顶部。
-6. 测试者在网页设置中填写自己的模型 Key；联网模式另填 Tavily Key。不要把任何 Key 写进仓库或公开截图。
+提交仓库链接：<https://github.com/ZenaQian/duipai>。
 
-本版本的提示数据库是本地共享存储，未提供多用户登录与隔离。课堂公开体验只使用虚构案例，不保存私人内容；若需要长期多人使用，应先增加会话/用户数据隔离。云端本地文件也不保证在重启或重新部署后保留。
+老师可按 README 克隆或下载 ZIP 后本地运行。GitHub 展示代码和文档；交互页面由 Streamlit 启动。本机的 `localhost` 地址只供本机访问。
 
-## 老师本地查看
+## 可选：Streamlit Community Cloud
 
-老师可以按照 README 下载并运行程序。不填 Key 时可以打开首页、阅读项目介绍和查看牌面；生成解读需要可用的模型 Key。模型授权和余额由所选服务商提供，不随本仓库附赠。
+若另需在线交互地址，可在 <https://share.streamlit.io/> 创建应用，选择仓库 `ZenaQian/duipai`、分支 `main`、入口 `app.py` 和 Python 3.12。部署成功并验证后，再把实际生成的地址加入 README。本仓库未提供已验证的在线体验地址。
 
-## 本次整理
-
-保留：当前 `app.py`、`book_rag.py`、`reminders.py`、依赖、主题及牌面资源。
-
-未上传：压缩包内 `sources/` 下重复的旧 Python 文件、停用的六爻相关代码、个人提示数据库、`__pycache__`、`.DS_Store`、开发工具目录及完整图书 PDF。同一图片直接复用 GitHub 已有内容对象。
+云端本地文件不保证重启后保留，且当前提示数据库没有多用户隔离。长期多人使用前需要增加账户隔离和持久化存储。

@@ -2,48 +2,108 @@
 
 **从一个困惑开始，读一组牌，聊聊你的经历，留下对你有用的提示。**
 
-[项目代码](https://github.com/ZenaQian/duipai) · [界面预览](docs/home.png) · [Streamlit 部署](https://share.streamlit.io/)
+作者：钱泽楠 · 中央美术学院设计学院 · LLM Agent 课程作业
 
-一个结合塔罗解读、具体经历交流与个人提示的 Agent。用户提出问题、确认牌阵并选牌；Agent 依据牌义资料或联网检索结果进行整体解读，再根据用户补充的事实调整理解。
+牌外之言是一个结合塔罗资料检索、对话与回看的 Agent 原型。它关注的是：当一句解读让人觉得“说中了”，能否进一步说清楚它对应哪件具体的事，并根据真实经历调整理解？
 
-![牌外之言首页](docs/home.png)
+用户提出问题、确认三张牌的牌阵并选牌；系统结合资料生成解读，再通过交流经历重新理解牌面，最后由用户选择是否保存一句提示。
 
-## 使用流程
+## 1. 功能与指南索引
 
-提出问题 → 明确问题 → 确认牌阵 → 随机选牌 → 阅读解读 → 补充经历 → 调整理解 → 选择保存提示。
+| 功能 | 实现文件 | 作用 | 使用指南 |
+| --- | --- | --- | --- |
+| 问题澄清与牌阵确认 | `app.py` | 将困惑整理为具体问题，确认“时间线”或“处境”牌阵 | [使用与演示](guides/usage.md) |
+| 随机选牌与整体解读 | `app.py`、`duipai_assets/` | 22 张大阿卡纳、正逆位、三张牌整体解读 | [使用与演示](guides/usage.md) |
+| 本地书库检索 | `book_rag.py`、`sources/` | 解析 PDF，按牌名及正逆位检索牌义和象征，并展示出处 | [Agent 实现](guides/agent.md) |
+| 联网资料解读 | `app.py` | 通过 Tavily 检索资料，结合问题生成附来源的解读 | [使用与演示](guides/usage.md) |
+| 经历交流与重新理解 | `app.py` | 根据用户补充的事实回看解读，比较理解的变化 | [Agent 实现](guides/agent.md) |
+| 提示保存与回看 | `reminders.py` | 用户确认后保存到本地 SQLite，之后继续回看 | [使用与演示](guides/usage.md) |
 
-支持 22 张大阿卡纳及正逆位。用户可补充事实、指出不符合、暂时跳过，或修正 Agent 的理解。
+所有功能共用一套依赖，入口为 **`app.py`**。
 
-## 运行
+## 2. 快速开始
 
-使用 Python 3.11 或 3.12，在项目目录执行：
+建议使用 **Python 3.12**。先确认已安装 Python 3.11 或更新版本：
 
 ```bash
+python3 --version
+```
+
+### macOS / MacBook：首次运行
+
+打开“终端”，依次执行：
+
+```bash
+git clone https://github.com/ZenaQian/duipai.git
+cd duipai
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-在左侧填写模型 API Key、Base URL 和模型名。选择联网搜索时，另填 Tavily API Key。
+如果使用 GitHub 的 **Code → Download ZIP**，请先解压，然后在终端输入 `cd `（后面保留一个空格），把解压后的 `duipai-main` 文件夹拖入终端，按回车。进入目录后，从上面 `python3 -m venv .venv` 这一行开始执行。
 
-## 牌义资料
+启动后在浏览器打开终端显示的 Local URL，通常为 <http://localhost:8501>。运行期间保持终端打开；按 `Control + C` 停止。
 
-参考 A. E. Waite 的 [The Pictorial Key to the Tarot](https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot)。书籍 PDF 放在 `sources/` 目录时，程序会自动读取，也可通过页面上传。完整 PDF 正在补入仓库。
+### macOS：之后再次启动
 
-## 主要文件
+在终端进入同一个项目文件夹后执行：
 
-| 文件 | 用途 |
+```bash
+source .venv/bin/activate
+python -m streamlit run app.py
+```
+
+这里的 `python` 来自刚激活的 `.venv`，安装依赖和运行程序会使用同一个环境。无需每次重新创建虚拟环境。
+
+### Windows（PowerShell）
+
+进入项目文件夹后执行：
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+详细排查见 [运行与部署](docs/DEPLOYMENT.md)。
+
+## 3. 配置与体验
+
+1. 打开网页左侧 **设置 → 模型设置**，填写自己的 **API Key、Base URL、模型名**。使用 OpenAI 兼容的 Chat Completions 接口；Base URL 和模型名须与提供 Key 的服务商一致。默认值只是界面预填值。
+2. 选择 **本地书库**：将 Waite 牌义书 PDF 放入 `sources/`，或在 **牌义书库** 上传可提取文字的 PDF。生成解读仍需模型 API。
+3. 选择 **联网搜索**：另在 **联网搜索服务** 中填写 Tavily API Key。仅用本地书库时不需要 Tavily。
+4. 输入具体问题，按页面步骤确认牌阵、选牌、读牌、交流经历，最后选择是否保存提示。
+
+完整示例见 [使用与演示](guides/usage.md)。不填 Key 也能打开首页、查看已有提示；生成解读和后续交流需要有效的模型配置。
+
+## 4. Agent 的实现逻辑
+
+问题输入 → 模型澄清 → 用户确认 → Python 随机抽牌 → 本地资料检索或联网搜索 → 模型整合解读 → 用户补充经历 → 模型重新理解 → 用户确认保存 → 之后回看。
+
+程序负责阶段切换、随机抽牌、检索、引用校验和数据保存；模型负责问题整理、结合资料解读与对话。当前采用由应用编排的任务流程，本地检索依据牌名、正逆位及章节匹配，不使用向量数据库，也没有本地 MCP 服务依赖。详见 [Agent 实现](guides/agent.md)。
+
+## 5. 文件说明
+
+| 路径 | 用途 |
 | --- | --- |
-| `app.py` | 网页与 Agent 主流程 |
-| `book_rag.py` | PDF 解析与牌义检索 |
-| `reminders.py` | 个人提示保存与回看 |
-| `duipai_assets/` | 牌面、牌义摘要、头像与样式 |
-| `requirements.txt` | 运行依赖 |
-| `.streamlit/config.toml` | 主题配置 |
+| `app.py` | Streamlit 页面、提示词与 Agent 主流程 |
+| `book_rag.py` | PDF 解析、切块、牌义和象征检索 |
+| `reminders.py` | 提示的编辑、保存与回看 |
+| `duipai_assets/` | 22 张牌面、内置牌义摘要、头像与样式 |
+| `sources/` | 本地牌义书目录与资料说明 |
+| `guides/` | 使用指南与实现说明 |
+| `docs/DEPLOYMENT.md` | 运行排查与可选在线部署 |
+| `requirements.txt` | Python 依赖 |
+| `.streamlit/config.toml` | 页面主题配置 |
+| `tests/` | 首页、提示页与牌面资源的基础检查 |
 
-## 部署
+## 6. 资料与数据说明
 
-在 [Streamlit Community Cloud](https://share.streamlit.io/) 选择仓库 `ZenaQian/duipai`、分支 `main`、入口 `app.py`，Python 版本选择 3.12。部署完成后，通过平台生成的地址使用 Agent。GitHub 仓库链接本身不运行 Python。
-
-## 数据
-
-个人提示保存在运行机器的 `data/tarot_reminders.sqlite3`，不随项目分发。当前版本未提供多用户数据隔离。问题、资料片段和提交的经历会发送给所选模型服务商，联网检索词会发送给 Tavily。项目不包含 API Key。
+- 牌义参考：A. E. Waite，*The Pictorial Key to the Tarot*（1910）。[Wikisource 原文](https://en.wikisource.org/wiki/The_Pictorial_Key_to_the_Tarot)。
+- 牌面素材：Roses & Lilies 大阿卡纳 22 张，沿用课程原型中的资源。
+- 课程示例参考：[PearlLHF/LLMtools](https://github.com/PearlLHF/LLMtools)。
+- API Key 在网页运行时输入，不随项目分发。问题、相关资料和提交的经历会发送给所选模型服务商；联网检索词会发送给 Tavily。
+- 提示保存在运行机器的 `data/tarot_reminders.sqlite3`，首次保存时自动创建。仓库不包含个人记录。当前版本没有多用户数据隔离。
+- 牌面用于联想与反思，不作为未来事实或重大决定的依据。

@@ -13,6 +13,7 @@ data/
 *.sqlite3-*
 *.db
 *.pdf
+!sources/The_Pictorial_Key_to_the_Tarot.pdf
 .agents/
 .claude/
 .pytest_cache/
