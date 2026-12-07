@@ -29,43 +29,61 @@
 
 ## 2. 快速开始
 
-建议使用 **Python 3.12**。先确认已安装 Python 3.11 或更新版本：
+建议使用 **Python 3.12**。先在终端确认版本：
 
 ```bash
 python3 --version
 ```
 
-### macOS / MacBook：首次运行
+### macOS / MacBook：首次运行（推荐下载 ZIP）
 
-打开“终端”，依次执行：
+1. 点击仓库上方绿色 **Code → Download ZIP**，下载完成后双击解压。也可点击 [下载项目 ZIP](https://github.com/ZenaQian/duipai/archive/refs/heads/main.zip)。此方式不需要 Git，不下载提交历史。
+2. 打开“终端”，输入 `cd `（后面保留一个空格），把解压后的 **`duipai-main` 文件夹**拖进终端，然后按回车。以实际解压后的文件夹名为准。
+3. 确认进入项目后，复制下面整段执行。命令之间的 `&&` 表示上一步成功后才继续；如果报错，先处理该错误。
 
 ```bash
-git clone https://github.com/ZenaQian/duipai.git
-cd duipai
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+test -f app.py && test -f requirements.txt &&
+python3 -m venv .venv &&
+source .venv/bin/activate &&
+python -m pip install -r requirements.txt &&
 python -m streamlit run app.py
 ```
 
-如果使用 GitHub 的 **Code → Download ZIP**，请先解压，然后在终端输入 `cd `（后面保留一个空格），把解压后的 `duipai-main` 文件夹拖入终端，按回车。进入目录后，从上面 `python3 -m venv .venv` 这一行开始执行。
+如果执行后立即返回提示符、没有其他输出，请运行 `pwd` 和 `ls`，确认当前目录能看到 `app.py` 与 `requirements.txt`，再继续。不要在用户主目录直接创建环境或运行程序。
 
 启动后在浏览器打开终端显示的 Local URL，通常为 <http://localhost:8501>。运行期间保持终端打开；按 `Control + C` 停止。
 
-### macOS：之后再次启动
+### macOS：可选使用 Git 下载
 
-在终端进入同一个项目文件夹后执行：
+下面命令使用 HTTP/1.1，并且只下载最新版本。遇到 `HTTP2 framing layer`、超时或连接中断时，可直接改用上面的 ZIP 方式。两种方式任选一种。
 
 ```bash
-source .venv/bin/activate
+git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/ZenaQian/duipai.git &&
+cd duipai &&
+test -f app.py && test -f requirements.txt &&
+python3 -m venv .venv &&
+source .venv/bin/activate &&
+python -m pip install -r requirements.txt &&
 python -m streamlit run app.py
 ```
 
-这里的 `python` 来自刚激活的 `.venv`，安装依赖和运行程序会使用同一个环境。无需每次重新创建虚拟环境。
+如提示 `duipai` 目录已存在，请先检查该目录里的内容，或使用 ZIP 下载到其他位置。
+
+### macOS：之后再次启动
+
+先进入原来的项目文件夹，再执行：
+
+```bash
+test -f app.py && test -f .venv/bin/activate &&
+source .venv/bin/activate &&
+python -m streamlit run app.py
+```
+
+安装依赖和运行程序会使用同一个虚拟环境，无需每次重新创建。首次安装依赖仍需连接 Python 软件包下载服务，生成解读还需可用的模型 API；下载 ZIP 只能绕开 Git 克隆连接问题。
 
 ### Windows（PowerShell）
 
-进入项目文件夹后执行：
+下载 ZIP 并解压，进入项目文件夹后执行：
 
 ```powershell
 py -3.12 -m venv .venv
